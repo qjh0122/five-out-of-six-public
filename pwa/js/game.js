@@ -156,6 +156,7 @@
     screen: '',          // 当前页面（'records' 时房间订阅不改写界面）
     recordsFrom: 'home', // 战绩页来处：home / settle（返回时回到来处）
     suppressTap: false,  // 刚拖完一张牌，压掉浏览器补发的那次 click
+    invitedJoin: false,  // 是否通过 ?room= 邀请链接直接进房（候场态补弹一次新手引导）
 
     /* ---- room：当前房间 ---- */
     roomId: null,
@@ -177,7 +178,7 @@
   };
 
   var STATE_DEFAULT = {
-    screen: '', recordsFrom: 'home', suppressTap: false,
+    screen: '', recordsFrom: 'home', suppressTap: false, invitedJoin: false,
     roomId: null, room: null, unsub: null, resultSeqShown: 0,
     lastMeScore: null, settleCelebrated: false, recordKey: null, dissolveWasActive: false,
     groups: {}, draftKey: null, activeGroup: null, reviseRound: -1, justDealt: false, absorbSig: null
@@ -207,6 +208,7 @@
     state.screen = '';
     state.recordsFrom = 'home';
     state.suppressTap = false;
+    state.invitedJoin = false;
   }
 
   /* 建房弹窗里当前选中的把数。只在「建房 → 关弹窗」这一小段时间有意义，
@@ -1222,6 +1224,8 @@
          * 组槽与手牌进右栏）。类挂在父级而不是 #game-top 上，是因为 grid-template-areas
          * 只有容器说了算；写在顶栏上无处可落。 */
         if (top.parentNode) {
+          top.parentNode.style.setProperty('--gt-h', ring.h + 'px');
+          top.parentNode.classList.add('has-ring');
           top.parentNode.classList.toggle('rt-ring', isLandscape);
           /* 窄横屏（iPhone 横屏）走四区网格 + 两列组槽；平板继续 v88 的三行右栏。
            * 两个类共用 #game-top.gt-ring 那一整套桌子样式，不复制。 */
@@ -1242,6 +1246,8 @@
       top.classList.remove('rt-compact');
       top.style.removeProperty('--gt-h');
       if (top.parentNode) {
+        top.parentNode.style.removeProperty('--gt-h');
+        top.parentNode.classList.remove('has-ring');
         top.parentNode.classList.remove('rt-ring');
         top.parentNode.classList.remove('rt-narrow');
         top.parentNode.classList.remove('rt-desktop');
@@ -2050,10 +2056,14 @@
         + (typeFx ? ';--fx-color:' + typeFx.color : '') + '">'
         + '<div class="slot-boxes">';
 
+      var groupName = SLOT_SHORT_LABEL[key] || key;
       for (var i = 0; i < count; i++) {
         var boxStyle = 'width:' + size.w + 'px;height:' + size.h + 'px';
         if (cards[i]) {
-          html += '<div class="card-box" data-group="' + key + '"'
+          var cLabel = Engine.cardLabel ? Engine.cardLabel(cards[i]) : (cards[i].suit + '-' + cards[i].rank);
+          html += '<div class="card-box" role="button" tabindex="0"'
+            + ' aria-label="' + esc(groupName + '组 ' + cLabel + '，收回手牌') + '"'
+            + ' data-group="' + key + '"'
             + ' data-card-id="' + cards[i].suit + '-' + cards[i].rank + '" style="' + boxStyle + '">'
             + cardImgHtml(cards[i], size.w, size.h)
             + '</div>';
@@ -2061,6 +2071,8 @@
           // 只点亮「当前组」的空位：这是手牌会落进去的地方，
           // 其余组也发光的话满屏都是可落点，反而看不出该点哪
           html += '<div class="card-box empty' + (isActive ? ' highlight' : '') + '"'
+            + ' role="button" tabindex="0"'
+            + ' aria-label="' + esc('选择' + groupName + '组') + '"'
             + ' data-group="' + key + '" style="' + boxStyle + '"></div>';
         }
       }
@@ -2493,9 +2505,11 @@
       var adv = StateMachine.tenHalfAdvice(round, state.groups, me.hand);
       if (adv) warnTenHalf(adv);
     }
-    // 飞过去的牌要和落点那张一样大：矮屏上槽内的牌已经缩到 ~115 宽，
-    // 还按 144 飞就会先大后小地「跳」一下
-    var flySize = slotCardSize(StateMachine.GROUP_COUNT[res.key] || 1);
+    // 飞过去的牌要和落点那张一样大：矮屏与窄横屏两列模式（span=1）下槽内牌尺寸不同，
+    // 必须把 span 一并传给 slotCardSize，避免飞牌落地瞬间缩小跳变
+    var flySpanMap = slotTwoCol ? TWO_COL_SPAN[round] : null;
+    var flySpan = flySpanMap ? (flySpanMap[res.key] || 2) : 0;
+    var flySize = slotCardSize(StateMachine.GROUP_COUNT[res.key] || 1, flySpan);
     if (source && target) flyCard(source, target, card, flySize.w, flySize.h, 0);
   }
 
@@ -2583,11 +2597,17 @@
       from = 'slot';
       fromKey = box.dataset.group || null;
     }
+    var rect = wrap.getBoundingClientRect();
+    var dx0 = rect.width > 0 ? (e.clientX - (rect.left + rect.width / 2)) : 0;
+    var dy0 = rect.height > 0 ? (e.clientY - (rect.top + rect.height / 2)) : 0;
     dragState = {
       cid: wrap.dataset.cardId,
       wrap: wrap,
       from: from,
       fromKey: fromKey,
+      pointerType: e.pointerType || 'mouse',
+      dx0: dx0,
+      dy0: dy0,
       x0: e.clientX,
       y0: e.clientY,
       x: e.clientX,
@@ -2643,8 +2663,10 @@
   function moveGhost() {
     var d = dragState;
     if (!d || !d.ghost) return;
-    d.ghost.style.left = d.x + 'px';
-    d.ghost.style.top = d.y + 'px';
+    /* 保留起拖时的抓取偏移（消除起拖中心瞬移）；触屏微上抬 18px 避免拇指完全盖住小牌面 */
+    var liftY = d.pointerType === 'touch' ? 18 : 0;
+    d.ghost.style.left = Math.round(d.x - (d.dx0 || 0)) + 'px';
+    d.ghost.style.top = Math.round(d.y - (d.dy0 || 0) - liftY) + 'px';
   }
 
   function clearDropHighlight() {
@@ -2832,11 +2854,16 @@
     if (!a || !b) return;
 
     var targetKey = null;
+    var displacedFrom = null;
+    var displacedEl = document.querySelector('#slots .card-box[data-card-id="' + cidB + '"]');
+    if (displacedEl) displacedFrom = stageCoords(displacedEl);
+    var returnKey = null;
 
     if (fromA === 'slot') {
       var r = StateMachine.swapCards(round, state.groups, a, b);
       if (!r.ok) { flash(r.error || '换不了'); Sfx.play('error'); return; }
       targetKey = r.to;                  // 我被放进了落点牌原来那一组
+      returnKey = r.from;                // 被换出的牌回到我原来那一组
     } else {
       /* 手牌 → 槽：先记下落点牌在哪个组的第几位，再把它取回，
        * 手牌这张补进同一组。placeCard 会追加到组末尾 —— 组内顺序不影响结算，不必保位。 */
@@ -2858,6 +2885,22 @@
     state.activeGroup = targetKey;
     Sfx.play('select', 1.06);   // 交换比入组轻，不抢发牌音的戏
     render();
+
+    /* 被换出的牌补一段回飞动画（槽→原槽 或 槽→手牌），消除被换牌瞬移的突兀感 */
+    if (displacedFrom) {
+      if (fromA === 'slot' && returnKey) {
+        var dstBox = document.querySelector('#slots .card-box[data-card-id="' + cidB + '"]');
+        if (dstBox) {
+          var backSpanMap = slotTwoCol ? TWO_COL_SPAN[round] : null;
+          var backSpan = backSpanMap ? (backSpanMap[returnKey] || 2) : 0;
+          var backSize = slotCardSize(StateMachine.GROUP_COUNT[returnKey] || 1, backSpan);
+          flyCard(displacedFrom, stageCoords(dstBox), b, backSize.w, backSize.h, 0);
+        }
+      } else if (fromA === 'hand') {
+        var handEl = $('#hand') ? $('#hand').querySelector('[data-card-id="' + cidB + '"]') : null;
+        if (handEl) flyCard(displacedFrom, stageCoords(handEl), b, HAND_CARD_W, HAND_CARD_H, 0);
+      }
+    }
   }
 
   function onSlotCardTap(key, card) {
@@ -2895,14 +2938,9 @@
       if (bustAdv && bustAdv.kind === 'bust') { blockBustSubmit(bustAdv); return; }
     }
 
-    /* 提交不可撤销地决定这一轮分数，先让玩家核对一遍。
-     * 爆点已经在上一步被拦住了，所以这里的确认框只剩「三组填了什么」。 */
+    /* 已有「改一次」（beginRevise）兜底，去掉每轮重复的二次确认弹窗，直接提交加快出牌节奏。 */
     var revising = state.reviseRound === round;
-    askConfirm(
-      revising ? '确认重新提交？' : '确认提交分组？',
-      groupsSummary(round, groups) + (revising ? '\n\n修改机会只有一次。' : ''),
-      function () { doSubmit(room, groups, revising); }
-    );
+    await doSubmit(room, groups, revising);
   }
 
   /* 抖一下十点半那一组：连点两次也要有反馈，所以先摘再加强制重排（不然动画不重放）。 */
@@ -3152,6 +3190,7 @@
     if (titleEl) titleEl.textContent = title + (danger ? '（不可撤销）' : '');
     var okBtn = $('#btn-confirm-ok');
     if (okBtn) {
+      okBtn.textContent = (opts && opts.okText) || '确定';
       okBtn.classList.toggle('btn-danger', danger);
       okBtn.classList.toggle('btn-primary', !danger);
     }
@@ -3424,6 +3463,7 @@
 
     var input = $('#room-input');
     if (input) input.value = roomId;
+    state.invitedJoin = true;
 
     flash('正在进入好友房间 ' + roomId + '…');
     try {
@@ -3825,16 +3865,22 @@
     return null;
   }
 
-  /* ---------------- 离开房间：直接退（用户要求，本轮改动） ----------------
-   * 点「离开房间」→ leaveRoom → cleanupRoom → showScreen('screen-home')。
-   * 不再有确认框、5 秒撤销条，也不再为确认文案走一趟网络快照。
-   * 退房是尽力而为：断网 / 房间已删也照常回首页，绝不把人卡在房间里。
-   * 对局中离开仍按弃局记入战绩 —— 那是服务端 leaveRoom 的行为，本端不动。 */
+  /* ---------------- 离开房间：准备室/结算页/旁听直接退；已发牌对局中防误触确认 ---------------- */
   var leaveInFlight = false;   // 在途标记：连点只发一次 leaveRoom（不引入第二个计时器 / 状态机）
 
-  function onLeave() {
+  function isMidGamePlaying(room) {
+    if (!room) return false;
+    var P = StateMachine.PHASE;
+    var activePhase = room.phase === P.ROUND1_SPLIT || room.phase === P.ROUND2_SPLIT
+      || room.phase === P.ROUND1_SETTLE || room.phase === P.ROUND2_SETTLE;
+    if (!activePhase) return false;
+    var me = getMe(room);
+    return !!(me && !me.left && !me.benched);
+  }
+
+  function execLeaveNow() {
     if (!state.roomId || leaveInFlight) return;
-    /* 四个入口（房间 / 对局 / 结算 / 旁听卡）共用一个 onLeave，忙碌态给玩家真正点的那个；
+    /* 四个入口（房间 / 对局 / 结算 / 旁听卡）共用一个离开通道，忙碌态给玩家真正点的那个；
      * pressBusy 自带「已在忙返回 null」，这里再挡一层连点。 */
     var btn = firstShown(['btn-leave-spectator', 'btn-leave', 'btn-leave-game', 'btn-back-room']);
     var restore = pressBusy(btn, '离开中…');
@@ -3859,6 +3905,20 @@
       reportBug('onLeave', e);
       finish();
     }
+  }
+
+  function onLeave() {
+    if (!state.roomId || leaveInFlight) return;
+    if (isMidGamePlaying(state.room)) {
+      askConfirm(
+        '离开将判弃局',
+        '对局进行中离开会按弃局计入本局，确定离开房间吗？',
+        execLeaveNow,
+        { okText: '弃局离开', tone: 'danger' }
+      );
+      return;
+    }
+    execLeaveNow();
   }
 
   async function onProposeDissolve() {
@@ -4410,6 +4470,7 @@
      * 等于把横屏又缩回一根窄柱。 */
     isLandscape = isLandscapePhone;
     stage.classList.toggle('ls', isLandscapePhone);
+    document.documentElement.classList.remove('pre-ls');
     /* PWA（添加到主屏幕）标记。CSS 只在 standalone 下启用 `min-height: 100vh` 兜底，
      * 浏览器里不加 —— 工具栏弹出时 100vh 会大于可视高，裁掉底部设计留白。 */
     stage.classList.toggle('pwa', Boolean(standalone));
@@ -4755,10 +4816,32 @@
         onSlotTap(key);
       }
     });
-    // 声音开关：首页角落 + 房间页各一个，都是静态节点，直接绑即可
+    $('#slots').addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      if (!state.room) return;
+      var box = e.target && e.target.closest ? e.target.closest('.card-box') : null;
+      if (!box || !box.dataset.group) return;
+      e.preventDefault();
+      if (box.dataset.cardId) {
+        var card = cardFromId(state.room, box.dataset.cardId);
+        if (card) onSlotCardTap(box.dataset.group, card);
+      } else {
+        onSlotTap(box.dataset.group);
+      }
+    });
+    // 声音开关：首页 / 房间页 / 对局页 / 结算页各一个静态节点
     var audioBtns = document.querySelectorAll('[data-audio-toggle]');
     for (var ai = 0; ai < audioBtns.length; ai++) {
       audioBtns[ai].addEventListener('click', onToggleAudio);
+    }
+    // 局内 / 准备室 / 结算页的静态规则速查按钮（?）：直接开完整规则弹窗，不挡倒计时
+    var ruleBtns = document.querySelectorAll('[data-rules-open]');
+    for (var ri = 0; ri < ruleBtns.length; ri++) {
+      ruleBtns[ri].addEventListener('click', function () {
+        Sfx.play('select');
+        showModalEl('rules-modal');
+        pushModalState();
+      });
     }
     $('#btn-back-room').addEventListener('click', onLeave);
     $('#btn-copy').addEventListener('click', onCopy);
@@ -4789,13 +4872,16 @@
       pushModalState();
     });
 
-    /* 首次进首页自动弹一次。
-     * 延迟 1.2 秒而不是立刻：先让首屏渲染和首页动画走完，上来就盖一层弹窗很凶。
-     * 已经清过缓存的老玩家也会被弹一次，这是可接受的代价 —— 一次点击就能关掉。 */
+    /* 首次进入自动弹一次新手引导：
+     *   · 常规进首页（!state.roomId）自动弹；
+     *   · 通过 ?room=xxxxxx 邀请链接直接进房且房间仍在 WAITING 候场态时，也补弹一次，
+     *     修复被拉进房的新手永远看不到玩法引导的断链；对局中与结算页（SETTLED）绝不自动弹。 */
     try {
       if (!(ST && ST.read(ST.KEYS.GUIDE_SEEN, ''))) {
         setTimeout(function () {
-          if (state.roomId) return;                                        // 已经在房间里就不打扰
+          var waitingInvite = !!(state.invitedJoin && state.room
+            && state.room.phase === StateMachine.PHASE.WAITING);
+          if (!(!state.roomId || waitingInvite)) return;                    // 对局中 / 结算页不打扰
           if (!$('#guide-modal').classList.contains('hidden')) return;      // 已经开着（用户手动点了）
           openGuide();
         }, 1200);

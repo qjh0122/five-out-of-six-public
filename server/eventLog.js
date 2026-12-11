@@ -186,7 +186,7 @@ function appendRound(room, round, results) {
  * @param {Array} players [{id, net, bot}] —— 全场所有人，**含 AI**
  * @param {number} [t]
  */
-function appendSettlement(room, players, t) {
+function appendSettlement(room, players, t, hasBot) {
   if (!state.enabled) return false;
   if (!room || !room.roomId) return false;
   const hand = Number(room.handSeq) || 0;
@@ -195,13 +195,17 @@ function appendSettlement(room, players, t) {
     return [String(p.id), Math.round(Number(p.net) || 0), p.bot ? 1 : 0];
   });
   if (!list.length) return false;
-  return append({
+  const rec = {
     k: 's', v: SCHEMA,
     r: String(room.roomId),
     h: hand,
     t: Number(t) || Date.now(),
     p: list
-  });
+  };
+  /* 显式记录 hasBot（含「AI 中途被移除」的 room.handHadBot 场景），
+   * 避免重放器仅靠结算名单里的 bot 位反推而把中途移除 AI 的局当成纯人类局。 */
+  if (hasBot) rec.b = 1;
+  return append(rec);
 }
 
 /** 列出所有月片（升序）。目录不存在返回空数组。 */

@@ -207,7 +207,7 @@ html, body {
  * 那句话只对「容器 = 屏幕」成立。iOS 26 standalone 里容器（布局视口）本身就比屏幕
  * 矮一个状态栏，百分比再准也跟着矮。现在改成读 --vp-h（真屏高），
  * 由 game.js 用 rect / screen.height / 当场量的 100vh 三条来源取最大者写入。 */
-#stage:not(.ls) {
+html:not(.pre-ls) #stage:not(.ls) {
   height: calc(var(--vp-h, 100%) / var(--pt-scale, 1));
   transform: scale(var(--pt-scale, 1));
 }
@@ -230,6 +230,7 @@ html, body {
  * 改成反算之后，容器一变，下一次布局自动铺满 —— 比例算错最多少几个设计像素
  * 的密度，不会再露出底来。高度与竖版同源（--vp-h），理由见上面那条。
  * 100% 对绝对定位元素取的是 #viewport 的 padding box（= 整个视口，安全区 padding 在它里面）。 */
+html.pre-ls #stage,
 #stage.ls {
   width: calc(100% / var(--ls-scale, 1));
   height: calc(var(--vp-h, 100%) / var(--ls-scale, 1));
@@ -757,12 +758,45 @@ input:focus {
  * 图标（svg 34）不变，只把外圈放大到 76 → 34 CSS px。 */
 .audio-toggle--sm { width: 76px; height: 76px; min-width: 76px; }
 .audio-toggle--sm svg { width: 34px; height: 34px; }
+.rules-toggle {
+  font-size: 32px;
+  font-weight: 800;
+  line-height: 1;
+}
 /* 首页：浮在标题右上角，屏边安全区跟着走 */
 #screen-home > .audio-toggle {
   position: absolute;
   top: calc(var(--sa-top, 0px) + 24px);
   right: calc(var(--sa-right, 0px) + 24px);
 }
+/* 对局页：浮在牌桌左下角（与右下角表情按钮对称，不占流式高度、不挡座位与组槽） */
+.game-tools {
+  position: absolute;
+  left: calc(var(--sa-left, 0px) + var(--screen-pad-x, 40px) + 4px);
+  top: calc(var(--sa-top, 0px) + 44px + var(--gt-h, 450px) - 82px);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 4;
+}
+#screen-game:not(.has-ring) .game-tools {
+  top: calc(var(--sa-top, 0px) + 44px);
+  left: calc(var(--sa-left, 0px) + var(--screen-pad-x, 40px));
+}
+/* 非圆桌模式（320×568 / 矮视口 / ?seatring=0）：给顶栏左端留出 168px 给 .game-tools，
+ * 避免按钮浮在 #game-top 阶段文案上，同时不增加一像素纵向高度 */
+#screen-game:not(.has-ring) #game-top .gt-row1 {
+  padding-left: 168px;
+}
+/* 结算页：左右顶角对称放置规则速查与声音开关，不占纵向高度 */
+.settle-corner-left,
+.settle-corner-right {
+  position: absolute;
+  top: calc(var(--sa-top, 0px) + 20px);
+  z-index: 4;
+}
+.settle-corner-left { left: calc(var(--sa-left, 0px) + 24px); }
+.settle-corner-right { right: calc(var(--sa-right, 0px) + 24px); }
 .room-code-box { font-size: 28px; color: var(--gray-aux); }
 .room-code-box b {
   font-size: 48px;
@@ -1131,7 +1165,7 @@ input:focus {
   color: var(--warm-white);
 }
 .gt-sub {
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1.2;
   color: rgba(196, 205, 216, 0.70);
   overflow: hidden;
@@ -1157,7 +1191,7 @@ input:focus {
 }
 .gt-me-body { display: flex; flex-direction: column; align-items: flex-end; }
 .gt-me-label {
-  font-size: 16px;
+  font-size: 18px;
   letter-spacing: 2px;
   line-height: 1.1;
   color: rgba(196, 205, 216, 0.62);
@@ -1416,7 +1450,7 @@ input:focus {
   white-space: nowrap;
 }
 .gt-vs .vs-side b { font-size: 32px; color: var(--warm-white); }
-.gt-vs .vs-mid { font-size: 17px; color: rgba(196, 205, 216, 0.72); }
+.gt-vs .vs-mid { font-size: 18px; color: rgba(196, 205, 216, 0.72); }
 .gt-vs .vs-mid b { font-size: 22px; color: var(--gold-light); }
 /* 领先的一方金色：单挑里「谁在前面」是扫一眼就要知道的 */
 .gt-vs.is-me .vs-side:first-child b { color: var(--gold-light); }
@@ -1517,7 +1551,7 @@ input:focus {
  * 环一压扁，座位在横向上反而更靠近牌 —— 这条不是审美，是几何。 */
 #game-top.gt-ring.rt-compact .gt-plaque { width: 300px; gap: 4px; }
 #game-top.gt-ring.rt-compact .gt-plaque .gt-phase { font-size: 34px; }
-#game-top.gt-ring.rt-compact .gt-plaque .gt-sub { font-size: 16px; }
+#game-top.gt-ring.rt-compact .gt-plaque .gt-sub { font-size: 18px; }
 #game-top.gt-ring.rt-compact .gt-vs { width: 300px; }
 /* 表情入口反而要**放大**到 92：88 设计px 在 scale 0.5 上正好 44 CSS，
  * 刚好卡在触摸下限上，差半个像素就点不准。 */
@@ -1569,7 +1603,7 @@ input:focus {
 }
 .slot-meta-main { display: flex; align-items: center; gap: 8px; }
 .slot-hint {
-  font-size: 16px;
+  font-size: 18px;
   line-height: 1.2;
   letter-spacing: 0.2px;
   color: rgba(196, 205, 216, 0.52);
@@ -1589,7 +1623,7 @@ input:focus {
 }
 .slot-label { font-size: 20px; font-weight: 700; color: rgba(236, 241, 248, 0.90); }
 .slot-progress {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--disable-fg);
@@ -1616,7 +1650,7 @@ input:focus {
  *     这一手值得被看见 —— 与结算弹窗里的特写是同一套颜色（--fx-color 由 JS 写入）。
  */
 .slot-type {
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: 0;
   padding: 2px 11px;
@@ -1657,7 +1691,7 @@ input:focus {
  *   红色 = 爆了，这组必输（engine 里未爆 > 爆）
  * 它必须常驻：只在放牌那一刻弹 toast，玩家放完转头看别的组就忘了。 */
 .slot-point {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 800;
   letter-spacing: 0;
   font-variant-numeric: tabular-nums;
@@ -2975,6 +3009,14 @@ body.is-dragging { cursor: grabbing; }
 .pat-fx[data-kind="jh"] .pat-lbl { font-size: 96px; letter-spacing: 6px; }
 .pat-fx[data-kind="bz"] .pat-lbl { color: #ffc0ac; -webkit-text-stroke-color: #5c1208; }
 .pat-fx[data-kind="wh"] .pat-lbl { color: #f3d7ff; -webkit-text-stroke-color: #4a1e6b; }
+.pat-skip {
+  margin-top: 18px;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: rgba(255, 247, 232, 0.62);
+  pointer-events: none;
+}
 @keyframes patLblIn {
   from { opacity: 0; transform: scale(2.3) rotate(-7deg); }
   to   { opacity: 1; transform: none; }
@@ -3216,7 +3258,7 @@ body.is-dragging { cursor: grabbing; }
   font-size: var(--fs-4);
   line-height: 1;
   text-align: center;
-  color: rgba(255, 255, 255, 0.26);
+  color: rgba(255, 255, 255, 0.45);
   pointer-events: none;
 }
 /* 桌面端（有 hover 的设备）才给悬停反馈：触摸屏上 :hover 会粘住不散。 */
@@ -4114,6 +4156,12 @@ body.is-dragging { cursor: grabbing; }
 }
 .ls #screen-game > * { max-width: none; }
 .ls #screen-game #game-top { grid-area: top; width: 100%; }
+.ls #screen-game.has-ring .game-tools {
+  position: static;
+  grid-area: top;
+  place-self: end start;
+  margin: 0 0 8px 8px;
+}
 /* 准备态：横屏把「房间信息」放左、「准备动作」放右，和分牌态一样是两栏。
    这一条必须写在 .ls #screen-game 之后 —— grid-template-areas 是后写覆盖先写。 */
 .ls #screen-game.is-ready {
@@ -5220,7 +5268,7 @@ a:focus-visible {
 }
 /* 尾部箭头同理：白色 28% 落在暖白纸上是**看不见**的（约 1.05:1），
  * 换成一档墨色。冠军行是金渐变底，白色箭头在那里反而刚好，所以只改普通行。 */
-.prev-result-body .settle-row:not(.champion) .settle-go { color: rgba(26, 29, 35, 0.26); }
+.prev-result-body .settle-row:not(.champion) .settle-go { color: rgba(26, 29, 35, 0.42); }
 @media (hover: hover) {
   .prev-result-body .settle-row:hover { border-color: rgba(26, 29, 35, 0.22); }
   .prev-result-body .settle-row:not(.champion):hover .settle-go { color: rgba(26, 29, 35, 0.5); }

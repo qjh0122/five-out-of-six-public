@@ -110,7 +110,7 @@ matrix 让下一个改动的人能在动手前就知道边界在哪。
 
 ```bash
 node scripts/gen-flex-gap-fallback.js --check
-# → flex-gap-fallback.css 是最新的（100 条规则）
+# → flex-gap-fallback.css 是最新的（116 条规则）
 ```
 
 现代浏览器一行没动。检测到不支持 flex gap 时，`<html>` 会挂上 `.no-flex-gap`，

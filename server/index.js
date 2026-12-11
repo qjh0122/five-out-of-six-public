@@ -213,9 +213,11 @@ const botRunner = new BotRunner({
 
 /* ---------------------------- 账号 / 登录 ---------------------------- */
 
-/** 读 JSON 请求体。有上限：不能让一个请求把内存撑爆 */
+/** 读 JSON 请求体。有上限：常规接口 16KB；灾备恢复（已过密钥鉴权）单独放宽到 8MB。 */
 const BODY_MAX = 16 * 1024;
-function readJsonBody(req) {
+const RESTORE_BODY_MAX = 8 * 1024 * 1024;
+function readJsonBody(req, maxBytes) {
+  const limit = maxBytes > 0 ? maxBytes : BODY_MAX;
   return new Promise((resolve) => {
     let size = 0;
     const chunks = [];
@@ -228,7 +230,7 @@ function readJsonBody(req) {
        * 上游若有重试逻辑，会拿同一个大包反复重发（永远失败、永远重试）。
        * 现在返回 null 由调用方回 400，至少客户端能看到一句人话。
        * 继续保留 data 监听器是为了把剩余字节读走，否则它们会堆在 socket 里。 */
-      if (size > BODY_MAX) { chunks.length = 0; finish(null); return; }
+      if (size > limit) { chunks.length = 0; finish(null); return; }
       chunks.push(c);
     });
     req.on('end', () => {
@@ -422,13 +424,62 @@ function noteReg(ip) {
   rec.count += 1;
   rec.until = now + REG_WINDOW_MS;
 }
-/* 两张限流表都是纯内存、只增不减，长期跑会慢慢堆积。
+/* 管理/备份密钥失败限流：防止脚本暴力穷举 x-backup-key。
+ * 默认与 loginIpFails / regHits 统一走 remoteAddress（防攻击者伪造 X-Forwarded-For 绕过）；
+ * 仅在显式 TRUST_PROXY=1 且直连来自可信回环/内网代理时才读 X-Forwarded-For 最后一跳。
+ * 窗口收短为 2 分钟，降低共享网关误伤影响面。 */
+const ADMIN_FAIL_MAX = Number(process.env.ADMIN_FAIL_MAX) || 20;
+const ADMIN_FAIL_WINDOW_MS = 2 * 60 * 1000;
+const adminIpFails = new Map();
+
+function isTrustedProxyAddr(addr) {
+  const s = String(addr || '').replace(/^::ffff:/, '');
+  return s === '127.0.0.1' || s === '::1'
+    || /^10\./.test(s)
+    || /^192\.168\./.test(s)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(s);
+}
+
+function adminClientIp(req) {
+  const remote = (req && req.socket && req.socket.remoteAddress) || '';
+  if (process.env.TRUST_PROXY === '1' && isTrustedProxyAddr(remote)) {
+    const xff = String((req && req.headers && req.headers['x-forwarded-for']) || '').trim();
+    if (xff) {
+      const parts = xff.split(',').map((x) => x.trim()).filter(Boolean);
+      if (parts.length) return parts[parts.length - 1];
+    }
+  }
+  return remote;
+}
+
+function adminIpBlocked(ip) {
+  const k = String(ip || '');
+  const rec = adminIpFails.get(k);
+  if (!rec) return 0;
+  if (Date.now() > rec.until) { adminIpFails.delete(k); return 0; }
+  return rec.count >= ADMIN_FAIL_MAX ? Math.ceil((rec.until - Date.now()) / 1000) : 0;
+}
+function noteAdminIpFail(ip) {
+  const k = String(ip || '');
+  if (!k) return;
+  const now = Date.now();
+  const rec = adminIpFails.get(k);
+  if (!rec || now > rec.until) { adminIpFails.set(k, { count: 1, until: now + ADMIN_FAIL_WINDOW_MS }); return; }
+  rec.count += 1;
+  rec.until = now + ADMIN_FAIL_WINDOW_MS;
+}
+function clearAdminIpFails(ip) {
+  adminIpFails.delete(String(ip || ''));
+}
+
+/* 限流表都是纯内存、只增不减，长期跑会慢慢堆积。
  * 每 10 分钟扫一次过期项，成本可忽略。 */
 setInterval(function () {
   const now = Date.now();
   loginFails.forEach(function (v, k) { if (now > v.until) loginFails.delete(k); });
   loginIpFails.forEach(function (v, k) { if (now > v.until) loginIpFails.delete(k); });
   regHits.forEach(function (v, k) { if (now > v.until) regHits.delete(k); });
+  adminIpFails.forEach(function (v, k) { if (now > v.until) adminIpFails.delete(k); });
 }, 10 * 60 * 1000).unref();
 
 /** 登录/注册成功后统一的响应体：令牌 + 我是谁 + 我的档案 */
@@ -659,8 +710,9 @@ function notFound(res) {
 }
 
 function resolveStatic(urlPath) {
-  // 去掉 query，解码后统一成 POSIX 分隔符
-  let p = decodeURIComponent(urlPath.split('?')[0]);
+  // 去掉 query，解码后统一成 POSIX 分隔符；畸形 % 编码返回 null（走 404，不抛 URIError 500）
+  let p;
+  try { p = decodeURIComponent(urlPath.split('?')[0]); } catch (e) { return null; }
   if (p === '/' || p === '') p = '/index.html';
   // 目录式访问补 index.html
   if (p.endsWith('/')) p += 'index.html';
@@ -680,7 +732,9 @@ function queryParam(rawUrl, name) {
   for (let i = 0; i < parts.length; i++) {
     const eq = parts[i].indexOf('=');
     const k = eq < 0 ? parts[i] : parts[i].slice(0, eq);
-    if (decodeURIComponent(k) !== name) continue;
+    let dk;
+    try { dk = decodeURIComponent(k); } catch (e) { continue; }
+    if (dk !== name) continue;
     try { return decodeURIComponent(eq < 0 ? '' : parts[i].slice(eq + 1)); } catch (e) { return ''; }
   }
   return '';
@@ -810,6 +864,11 @@ async function handleRequest(req, res) {
       const meId = queryParam(urlPath, 'me');
       if (meId) me = profiles.rankOf(meId);
     } else {
+      const ip = adminClientIp(req);
+      if (adminIpBlocked(ip)) {
+        sendJson(res, 429, { ok: false, error: '密钥错误次数过多，请稍后再试' });
+        return;
+      }
       const expected = readBackupKey();
       if (!expected) {
         sendJson(res, 403, {
@@ -819,9 +878,11 @@ async function handleRequest(req, res) {
         return;
       }
       if (!sameSecret(req.headers['x-backup-key'], expected)) {
+        noteAdminIpFail(ip);
         sendJson(res, 403, { ok: false, error: '无权导出：缺少或错误的 x-backup-key' });
         return;
       }
+      clearAdminIpFails(ip);
       list = profiles.dump();
     }
 
@@ -847,6 +908,11 @@ async function handleRequest(req, res) {
    * 但也不该裸奔给外网。
    */
   if (urlPath === '/api/backup/events' || urlPath.startsWith('/api/backup/events?')) {
+    const ip = adminClientIp(req);
+    if (adminIpBlocked(ip)) {
+      sendJson(res, 429, { ok: false, error: '密钥错误次数过多，请稍后再试' });
+      return;
+    }
     const expected = readBackupKey();
     if (!expected) {
       sendJson(res, 403, {
@@ -856,9 +922,11 @@ async function handleRequest(req, res) {
       return;
     }
     if (!sameSecret(req.headers['x-backup-key'], expected)) {
+      noteAdminIpFail(ip);
       sendJson(res, 403, { ok: false, error: '无权导出：缺少或错误的 x-backup-key' });
       return;
     }
+    clearAdminIpFails(ip);
     if (!EventLog.isEnabled()) {
       /* 明确回一个「没开」，不要回空数组 —— 脚本拿到空数组会以为「线上就这么多」，
        * 然后照常把备份标记成成功。 */
@@ -893,14 +961,21 @@ async function handleRequest(req, res) {
       json(405, { ok: false, error: '只接受 POST' });
       return;
     }
+    const ip = adminClientIp(req);
+    if (adminIpBlocked(ip)) {
+      json(429, { ok: false, error: '密钥错误次数过多，请稍后再试' });
+      return;
+    }
     if (!expected) {
       json(403, { ok: false, error: '清空未启用：服务端缺少 server/backup-key.txt，或未设置 BACKUP_KEY' });
       return;
     }
     if (!sameSecret(req.headers['x-backup-key'], expected)) {
+      noteAdminIpFail(ip);
       json(403, { ok: false, error: '无权清空：缺少或错误的 x-backup-key' });
       return;
     }
+    clearAdminIpFails(ip);
     const onlyStats = urlPath.indexOf('/api/admin/reset-stats') === 0;
     const cleared = onlyStats ? profiles.resetStats() : profiles.reset();
     log('admin ' + (onlyStats ? 'reset-stats（保留账号）' : 'reset（含账号）') + ': ' + cleared + ' 份档案');
@@ -1297,11 +1372,22 @@ async function handleRequest(req, res) {
   };
 
   if (ADMIN_PATHS[adminPath] === true) {
+    const adminIp = adminClientIp(req);
+    if (adminIpBlocked(adminIp)) {
+      req.resume();
+      return sendJson(res, 429, { ok: false, error: '密钥错误次数过多，请稍后再试' });
+    }
     const expected = readBackupKey();
-    if (!expected) return sendJson(res, 403, { ok: false, error: '管理端未启用：服务端缺少密钥' });
+    if (!expected) {
+      req.resume();
+      return sendJson(res, 403, { ok: false, error: '管理端未启用：服务端缺少密钥' });
+    }
     if (!sameSecret(req.headers['x-backup-key'], expected)) {
+      noteAdminIpFail(adminIp);
+      req.resume();
       return sendJson(res, 403, { ok: false, error: '无权访问：缺少或错误的 x-backup-key' });
     }
+    clearAdminIpFails(adminIp);
 
     const target = (b) => {
       // 管理与脚本都按账号名或 playerId 指人，两者都收
@@ -1440,7 +1526,7 @@ async function handleRequest(req, res) {
     if (adminPath === '/api/admin/restore') {
       if (req.method !== 'POST') return sendJson(res, 405, { ok: false, error: '只接受 POST' });
       if (!requireJson(req, res)) return;
-      const rsBody = await readJsonBody(req);
+      const rsBody = await readJsonBody(req, RESTORE_BODY_MAX);
       if (!rsBody) return sendJson(res, 400, { ok: false, error: '请求格式不正确' });
       const list = Array.isArray(rsBody.profiles) ? rsBody.profiles
         : (Array.isArray(rsBody) ? rsBody : null);
@@ -1561,6 +1647,7 @@ server.listen(PORT, HOST, () => {
 
 function shutdown(signal) {
   log('shutting down (' + signal + ')');
+  try { hub.flushState(); } catch (e) {}
   try { profiles.flush(); } catch (e) {}
   try { server.close(); } catch (e) {}
   setTimeout(() => process.exit(0), 300).unref();
@@ -1572,8 +1659,9 @@ process.on('uncaughtException', (e) => {
   /* 以前只记日志、继续跑。但 Node 官方明确说：uncaughtException 之后**进程状态不可信**，
    * 继续服务可能出现「写了一半」这类更隐蔽的数据错误，而错误现场已经过去了。
    * 房间都在内存里，重启的代价只是当前几局作废——比带着不一致状态跑下去安全得多。
-   * 所以：先把档案刷盘（不能丢战绩），再关服务，最后退出交给进程管理器拉起。 */
+   * 所以：先把房间状态与档案刷盘（不能丢战绩与活跃牌桌），再关服务，最后退出交给进程管理器拉起。 */
   log('uncaughtException', e && e.stack ? e.stack : e);
+  try { hub.flushState(); } catch (x) { /* 刷不动也只能走 */ }
   try { profiles.flush(); } catch (x) { /* 刷不动也只能走 */ }
   try { server.close(); } catch (x) {}
   setTimeout(() => process.exit(1), 100).unref();

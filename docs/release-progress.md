@@ -38,7 +38,7 @@
 | 项 | 现在的值 | 怎么复算 |
 |---|---|---|
 | 线上版本 | `20261120h` / sw `v159`（线上仍是 2026-11-20 音效版，本轮未发布） | `grep -o '2026111[0-9a-z]*' pwa/index.html`；`grep 'CACHE_NAME' pwa/sw.js` |
-| 工作区版本 | `20261122a` / sw `v160`（2026-11-22 探针断言清单重构；只动测试层与文案真源，线上行为未变） | 同上；发布后再把上面那一行的数字改成这一行 |
+| 工作区版本 | `20261211a` / sw `v161`（2026-12-11 Review 全量修复：飘三叶王牌去重、旁听者数据隔离、`achReplay` 过滤 AI 局、服务端稳健性及 UI 交互打磨） | 同上；发布后再把上面那一行的数字改成这一行 |
 | 线上核对 | **15/15 通过**（2026-11-20 音效改造版 `20261120h` 发布后实跑；版本号回读 = `20261120h`，manifest 图标 data URI 注入正常、无 screenshots 死链、installability 0 错、无 JS 异常 / console.error / HTTP≥400 / SW 已接管） | `node scripts/probe-online-smoke.js <url>` |
 | 部署方式（★ 别再用错） | 必须从**项目根**以 **node / http-service** 部署（`workbuddy_sites_deploy` directory=仓库根、language=node），sandbox `74c12371a7504089906cb1387afd7908`。**不能**用 `language=static` + directory=`pwa/`——那样没有 `server/index.js` 运行时注入 manifest 图标 data URI，线上图标会退化成 `/icons/*.png`（被网关剥 sharecode 后 403），冒烟 13/15。2026-11-20 音效发布踩过一次，已即时纠正。 | `curl -s "<url>/manifest.webmanifest?sharecode=<sc>" \| grep -o 'data:image/png' \| head -1` 应命中 |
 | 指定头像 | **5 人**（playerId → 文件名见 `pwa/js/avatar.js` 的 CUSTOM 表；仓库里不写昵称）。`pwa/assets/avatar-custom/` 下 5 张 128×128 webp，线上逐个 200 `image/webp`、体积与本地一致；映射键是 playerId 不是昵称。其余玩家仍走 48 款预设 | `curl -o /dev/null -w '%{http_code} %{size_download}' "<url>/assets/avatar-custom/will.webp?sharecode=<sc>"` |
@@ -47,7 +47,7 @@
 | 成就事件日志 | **已启用**：`/api/backup/events` 回 `ok:true`；18 份档案全部冻上基线，时刻**同一个** `2026-11-11T13:20:03Z`，`20261111b` 重启后**未移动**（第一版漏了排队落盘，见十二） | `curl -H 'x-backup-key: <key>' "<url>/api/backup/events?since=0&sharecode=<sc>"` |
 | r9/r10/r12 历史错数 | **已清零且仍是 0**（9 份档案 / 27 格 + 基线 27 格；`20261111b` 发布后预演回读 `cells: 0`、`baseCells: 0`）。原值：全操 235 场却 `r12=777`、`r10=234`、`r9=271`；最大一档 `r12=801` | `npm run ach:reset -- --keys r9,r10,r12`（预演，应回 0 格） |
 | 管理后台 | 线上 `/admin.html` 可用（三页签：用户管理 / 模拟对战 / 排行榜）；真浏览器登录 **12/12**，错误密钥反向 **8 条全红**。密钥取自 `server/backup-key.txt`（gitignore，未入库），旧值备份在本机 `.workbuddy/` | `curl -H 'x-backup-key: <key>' "<url>/api/admin/users?sharecode=<sc>"` |
-| 全量回归 | **179 文件 / 7498 断言 / 0 失败**（源码变更工作区；含 `doc-consistency.test.js` 78 项、`perf-p1-guard.test.js` 26 项、`backlog-status-guard.test.js` 15 项、`constant-assert-guard.test.js` 5 项、`local-addbot-gate.test.js` 9 项、`audio.test.js` 的 B2 拒绝路径门禁 11 项、`audio-impl-1.test.js` 72 项（含 §1.5 七组撞车对 + ≥8 声纹守卫 + addBody 节点守卫与双变异自证）；干净工作区无 bump 时为 7495 / 75 项，按同一 +11 增量推算，因 P1-4 门禁 [8] 段 3 项跳过）。较上一状态卡的 175 / 7383 净增 3 文件：新增 BACKLOG 解析守卫（CRLF/LF 双形态 + 缺 STATUS 负向）、恒真断言零容忍守卫、local 补 AI 保护性门槛行为守卫；同时把 22 处恒真断言中 9 处改成不计分的 SKIP 留痕（`ASSERT.note`）、13 处改成真实条件断言，断言数以上述实测为准；v152 的 UI 一致性整改明细见历史段 | `npm test` |
+| 全量回归 | **179 文件 / 7547 断言 / 0 失败**（源码变更工作区；含 `doc-consistency.test.js` 78 项、`perf-p1-guard.test.js` 26 项、`backlog-status-guard.test.js` 15 项、`constant-assert-guard.test.js` 5 项、`local-addbot-gate.test.js` 9 项、`audio.test.js` 的 B2 拒绝路径门禁 11 项、`audio-impl-1.test.js` 72 项（含 §1.5 七组撞车对 + ≥8 声纹守卫 + addBody 节点守卫与双变异自证）；干净工作区无 bump 时为 7544 / 75 项，因 P1-4 门禁 [8] 段 3 项跳过）。较上一状态卡的 175 / 7383 净增 3 文件：新增 BACKLOG 解析守卫（CRLF/LF 双形态 + 缺 STATUS 负向）、恒真断言零容忍守卫、local 补 AI 保护性门槛行为守卫；同时把 22 处恒真断言中 9 处改成不计分的 SKIP 留痕（`ASSERT.note`）、13 处改成真实条件断言，断言数以上述实测为准；v152 的 UI 一致性整改明细见历史段 | `npm test` |
 | 探针台账 | **44 条**（`ci` 5 / `manual` 19 / `oneshot` 20；本轮把 QA 遗留的 `probe-perf-once.js` 按 oneshot 登记，否则 `probe-ledger.test.js` 会红） | `npm run probes:check`；真源 `scripts/probes.json` |
 | 几何判定工具自验 | **10/10**（6 组已知答案样本 + 2 个采集器合规），M8 变异下退出码 1 | `npm run qa:geom` |
 | CSS 规模 | 6888 行（style 5645 / records 1243） | `wc -l pwa/css/style.css pwa/css/records.css` |
@@ -5590,3 +5590,16 @@ v149 的规则是「上方放不下 → 翻到下方 → 水平居中后夹进�
 - `npm test` **179 文件 / 7529 断言 / 0 失败**；`redset:selftest` 7/7、`redset:check` 12/12；`docs:check` 78/78；`probes:check` 44 条台账一致。
 - 真浏览器：`probe-undo` 390×844 与 320×568 各 19/19；`probe-states` 390×844 与 800×360 各 85/85；`probe-first-paint` 12/12；`probe-big-fx` 21/21；四份日志都过 `ci-need --verify`（负向：拿四态日志当撤销条校验 → exit 3）。
 - 变异自证：`STATE_TEXT.offline.title` 改一个字 → 单测 2 条红；页脚改成硬编码旧句 → `probe-states` M2 红（exit 1）。两次都还原并复跑绿。
+
+## v161 · 全量 Review 修复与 UI 交互优化（2026-12-11，**未发布**）
+
+> 对应工作区版本 `20261211a` / sw `v161`。同步修复核心引擎、服务端数据一致性与前端交互细节，严守牌面零策略提示原则（不加分值权重/没牛警示）。
+
+**改动**
+- 核心逻辑：`engine.js` `resolvePiaoSanYe` 排除手牌已有物理牌且双王替身互异，消除王牌克隆同牌凑假同花；`stateMachine.js` `leaveRoom` 对 `benched` 旁听者直接摘座、`submitGroups` 增加畸形负载防御；`hub.js` 与 `historyKit.js` 结算落库/本机战绩过滤旁听者；`settleView.js` 旁听优先于弃局。
+- 服务端稳健性：`achReplay.js` 跳过含 AI 局结算并清空房间轮级桶（与 `profile.record` 对齐）；`server/index.js` `/api/admin/restore` 放宽至 8MB、`x-backup-key` 入口增加 IP 失败限流、`resolveStatic`/`queryParam` 捕获非法 `%` 编码、退出与 `uncaughtException` 同步调用 `hub.flushState()`。
+- UI 与交互：房间页/对局页/结算页补齐不占高度的声音开关与静态规则速查 `?`；修复 `?room=` 邀请链接候场房新手引导断链；`onSubmit` 去掉每轮重复确认框（保留十点半爆点拦截与「改一次」）；`onLeave` 仅在已发牌对局中弹 `danger` 弃局确认，候场/结算/旁听保持一键秒退；修复窄横屏两列飞牌 `span` 跳变、`.drag-ghost` 保留抓取偏移并触屏微抬、`swapByDrag` 补回飞动画；特写幕加「轻触跳过」、结算尾注补「点行看回放，点头像看档案」；`<head>` 预缩放覆盖横屏/桌面、收敛 `16~17px` 过小文案字号到 `18px` 并重生成 `flex-gap-fallback.css`；牌面补齐 `alt` 与键盘无障碍。
+- 探针与守卫同步：同步 `journey.js`、`probe-leave.js`、`probe-tenhalf.js` 及相关单测断言，补充飘三叶王牌去重、旁听退房与 `achReplay` 过滤 AI 局回归用例。
+
+**验收**
+- `npm test` **179 文件 / 7547 断言 / 0 失败**；`docs:check` 78/78；`probes.json` / `docs/PROBES.md` 已同步至 `v161`。

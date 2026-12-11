@@ -188,7 +188,7 @@
       if (!room) return false;
       if (room.handHadBot === true) return true;
       var ps = room.players || [];
-      for (var i = 0; i < ps.length; i++) if (ps[i] && ps[i].isBot) return true;
+      for (var i = 0; i < ps.length; i++) if (ps[i] && !ps[i].benched && ps[i].isBot) return true;
       return false;
     };
 
@@ -204,6 +204,8 @@
       var me = deps.getMe(room);
       if (!me) return;                          // 已不在房间里，没有完整结果
       if (me.left) return;                      // 中途自己离开的局不记（需求 §4）
+      if (me.benched) return;                   // 旁听这一局的人不记战绩（与云端 _persistSettlement 同口径）
+      var participants = (room.players || []).filter(function (p) { return p && !p.benched; });
       var endedAt = endedAtOf(room);
       var key = room.roomId + '#' + endedAt;
       if (state.recordKey === key) return;
@@ -218,7 +220,7 @@
           playerId: state.myId || deps.recordsPid(),
           roomId: room.roomId,
           endedAt: endedAt,
-          playerCount: room.players.length,
+          playerCount: participants.length,
           myStartScore: CONFIG.INITIAL_SCORE,
           myEndScore: me.score,
           myNet: me.score - CONFIG.INITIAL_SCORE,

@@ -292,6 +292,14 @@ class Hub {
     if (this._stateTimer.unref) this._stateTimer.unref();
   }
 
+  /** 立刻把挂起的去抖状态刷盘（进程退出前兜底，无挂起时不空写）。 */
+  flushState() {
+    if (!this._stateTimer) return false;
+    clearTimeout(this._stateTimer);
+    this._stateTimer = null;
+    return this._saveStateNow();
+  }
+
   /** 立刻落盘。删房间这种「少了一张桌子」的变化不等去抖。 */
   _saveStateNow() {
     if (!this.statePath) return false;
@@ -1386,59 +1394,43 @@ class Hub {
      * 见 SM.startGame / startNextRound / markSettled），这里只读。
      * 口径由用户定：**含 AI 的对局不计入战绩、不影响积分与排行榜**，
      * 只进 player.aiRecent 供战绩页标注。所以它必须跟着 meta 一起落到 record。 */
-    const hasBot = !!room.handHadBot || room.players.some(function (p) { return !!p.isBot; });
-    /* 场级成就（你咋这幸 / 我咋这霉）要的是「这一场全场」有几正几负，
+    /* 旁听者（benched）没有参与这一局（没发牌、不计分）：
+     * 既不许进他自己的战绩（否则记一场 0 分平局并把连胜清零），
+     * 也不许算进 playerCount / posCount / negCount / EventLog（否则 2 人打 + 1 人旁听
+     * 会被当成 3 人局，误触发 r9「你咋这幸」/ r10「我咋这霉」）。
+     * 注意 p.left（中途弃局者）**确实参与了本局**，仍留在 participants 里。 */
+    const participants = room.players.filter(function (p) { return !p.benched; });
+    const hasBot = !!room.handHadBot || participants.some(function (p) { return !!p.isBot; });
+    /* 场级成就（你咋这幸 / 我咋这霉）要的是「这一场全场参与者」有几正几负，
      * 而 record() 每人只收到自己的 net，看不到别人 —— 所以必须在这里算好传下去。
      * 统计的是**整场打完**的终分（p.score 已经在 room 里累计了全部把数），
      * 不是某一把的分数：这正是 2026-11-11 那次口径纠错的核心。 */
-    const roomNets = room.players.map(function (p) {
+    const roomNets = participants.map(function (p) {
       return (Number(p.score) || 0) - CONFIG.INITIAL_SCORE;
     });
     const posCount = roomNets.filter(function (v) { return v > 0; }).length;
     const negCount = roomNets.filter(function (v) { return v < 0; }).length;
 
-    /* 原始观测存档：全场每人的净胜，**含 AI**。
-     *
-     * 为什么必须含 AI：posCount / negCount 是拿全场所有人算的，AI 也占一个名额。
-     * 少存一个 bot，「你咋这幸」（全场只有我一个人正分）的重放结果就会和线上对不上 ——
-     * 重放器的第一职责是和线上对得上，其次才是按新口径重算。
-     *
-     * 为什么放在这里：上面已经过了 `room.voided` 那道门。
-     * 作废的场不落档案，也不该落事件，否则重放会凭空多出一场。
-     * 放在 forEach 之前：那一圈里有人会被 `continue` 掉（AI / 已注销账号），
-     * 但事件要的是「全场」，不是「落档的那几个」。 */
-    EventLog.appendSettlement(room, room.players.map(function (p) {
+    /* 原始观测存档：全场参与者的净胜，**含 AI、不含旁听者**，并显式记录 hasBot。 */
+    EventLog.appendSettlement(room, participants.map(function (p) {
       return { id: p.id, net: (Number(p.score) || 0) - CONFIG.INITIAL_SCORE, bot: !!p.isBot };
-    }), endedAt);
+    }), endedAt, hasBot);
     const meta = {
-      playerCount: room.players.length,
+      /* 这一场一共几个参与者（**含 AI、不含旁听**，与 posCount / negCount 同一口径）。
+       * 「全场只有我一个人正分」在两人局里等于「我赢了」，所以 r9/r10 要求 ≥3 人。 */
+      playerCount: participants.length,
       hasBot: hasBot,
-      /* v130：白名单不再写字面量 —— 用状态机导出的值列表。
-       * 以前这里有四个字面量，状态机那边也有四个，改规则要改两处，
-       * 而且**两边不一致时没有任何断言会红**（只是记录里少了一句原因）。 */
+      /* v130：白名单不再写字面量 —— 用状态机导出的值列表。 */
       endReason: SM.END_REASON_VALUES.indexOf(room.endReason) >= 0
         ? room.endReason : SM.END_REASON.DISSOLVE,
-      /* 成就增量：状态机每轮结算时按**玩家**分桶累加在 room.achRun 上
-       * （见 SM.settleRound → Ach.accumulate）。它是整局累计，
-       * 所以只能在这里一次性合并 —— 每把合并会让同一份桶被重复计入。
-       * 取不到（这一局没人拿大牌型、或老客户端没加载成就模块）就是 null，
-       * record 会跳过成就部分，战绩照记。 */
       ach: null,
-      /* 全场正分/负分人数（场级成就用，见 profile.record 里的 r9/r10 判定）。
-       * 与 ach 分开传：ach 是「这一局的把级累计桶」，这两个数是「这一场的结果」。 */
       posCount: posCount,
       negCount: negCount,
-      /* 这一场一共几个人（**含 AI**，与 posCount / negCount 同一口径）。
-       * 「全场只有我一个人正分」在两人局里等于「我赢了」，所以 r9/r10 要求 ≥3 人，
-       * 见 profile.record 里的说明。少传这一项 → Number(undefined)=0 → 这两条永远不亮，
-       * 而且是静默的（没有断言会红），所以这里必须与上面两个数放在一起。 */
-      playerCount: room.players.length,
-      /* 建房时选的把数：判「打满 30 把」这类成就用（R8 人间清醒）。
-       * 不传的话 record 里 Number(undefined) 得 0，那条成就永远拿不到。 */
+      /* 建房时选的把数：判「打满 30 把」这类成就用（R8 人间清醒）。 */
       handLimit: Number(room.handLimit) || 0
     };
     const achRun = room.achRun;
-    room.players.forEach((p) => {
+    participants.forEach((p) => {
       if (p.isBot) return;                       // AI 不进人类档案
       /* 账号已被删除的人不能再落任何记录：profiles.record 内部会 ensure()，
        * 把一个刚被「删除账号」的人原地复活成一条没有账号的幽灵档案，

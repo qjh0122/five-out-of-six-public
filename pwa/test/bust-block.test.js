@@ -46,19 +46,20 @@ function bodyOf(header) {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
-/* ---------- 1. 顺序：先判爆点，再弹确认框 ---------- */
-console.log('\n[1] onSubmit：爆点判定必须排在「弹确认框」之前');
+/* ---------- 1. 顺序：先判爆点，再直接提交 ---------- */
+console.log('\n[1] onSubmit：爆点判定必须排在「提交」之前（且去掉每轮二次确认框）');
 const onSubmit = bodyOf('async function onSubmit() {');
 ok(onSubmit.length > 0, '★ 能定位到 onSubmit 的函数体（否则下面几条全是空转）');
 
 const atBust = onSubmit.indexOf('tenHalfAdvice(1, groups, me.hand)');
-const atConfirm = onSubmit.indexOf('askConfirm(');
+const atSubmit = onSubmit.indexOf('doSubmit(room, groups');
 ok(atBust > 0, '★ onSubmit 里调用了 StateMachine.tenHalfAdvice（判据放在状态机，不在界面里重写）',
   onSubmit.slice(0, 120));
-ok(atConfirm > 0, 'onSubmit 里仍然会弹提交确认框');
-ok(atBust > 0 && atConfirm > 0 && atBust < atConfirm,
-  '★ 爆点判定在确认框之前（顺序反了就又变成「提示完照样能提交」）',
-  'bust@' + atBust + ' confirm@' + atConfirm);
+ok(atSubmit > 0, 'onSubmit 直接走 doSubmit（已有「改一次」兜底，不再每轮弹确认框）');
+ok(onSubmit.indexOf('askConfirm(') < 0, '★ onSubmit 不再弹每轮确认框');
+ok(atBust > 0 && atSubmit > 0 && atBust < atSubmit,
+  '★ 爆点判定在提交之前（顺序反了就又变成「提示完照样能提交」）',
+  'bust@' + atBust + ' submit@' + atSubmit);
 ok(/kind === 'bust'/.test(onSubmit),
   '★ 只拦 kind=\'bust\'（手里还有不爆的打法）；整手必爆返回 null，照常放行');
 ok(/blockBustSubmit\(bustAdv\)/.test(onSubmit), '★ 命中就交给 blockBustSubmit，并且 return');

@@ -203,6 +203,16 @@ console.log('\n[6] 旁听的人掉线 = 退房，不判弃局');
   SM.finalizeLeave(room2, 'a');
   const a2 = SM.findPlayer(room2, 'a');
   ok(a2 && a2.left === true, '★ 对照：上场的人掉线 → left=true（判弃局）');
+
+  /* 回归：旁听的人主动点「离开房间」（leaveRoom）也应直接摘座，不标 left=true 弃局 */
+  const room3 = roomWithSpectator().room;
+  SM.leaveRoom(room3, 'c');
+  ok(!SM.findPlayer(room3, 'c'), '★ 旁听主动离开房间 → 直接摘座，不留弃局空壳');
+  eq(room3.phase, SM.PHASE.ROUND1_SPLIT, '旁听主动离开不打断对局');
+
+  /* 回归：submitGroups 收到畸形非数组 / null 牌面时不抛 TypeError，明确返回 ok:false */
+  const badRes1 = SM.submitGroups(room3, 'a', { single: null, tenhalf: [null, null], piaosanye: [null, null, null] });
+  eq(badRes1.ok, false, '★ submitGroups 拒绝畸形/null 分组不崩溃');
 }
 
 /* ========================================================================== */

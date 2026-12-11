@@ -123,20 +123,20 @@ head('[5] CSS：容器点不穿、按钮点得到');
   ok(!!act && /min-height:\s*8[0-9]px/.test(act[1]), '★ 按钮够高（88 设计px ≈ 46 CSS px）');
 }
 
-head('[6] 离开房间改为直接退：UndoBar 只剩战绩清除一个调用方');
+head('[6] 离开房间：候场/结算/旁听直接退、对局中防误触确认，UndoBar 只剩战绩清除一个调用方');
 {
-  /* 本轮用户要求去掉确认 + 撤销条：这边只证「onLeave 直接发 leaveRoom」，
-   * 战绩清除那条调用链的断言在 [4]，仍必须全绿。 */
   const body = /function onLeave\(\) \{([\s\S]*?)\n  \}/.exec(GAME);
-  ok(!!body, '找到 onLeave 函数体');
+  const exec = /function execLeaveNow\(\) \{([\s\S]*?)\n  \}/.exec(GAME);
+  ok(!!body && !!exec, '找到 onLeave 与 execLeaveNow 函数体');
   const b = body ? body[1] : '';
-  ok(!/askConfirm\(/.test(b), '★★ onLeave 不再走确认框');
-  ok(!/UndoBar\.show\(/.test(b), '★★ onLeave 不再调 undoBar.show()（撤销条只剩战绩清除）');
-  ok(/RoomStore\.leaveRoom\(/.test(b), '★★ 离开直接调 leaveRoom（同步路径，非延迟）');
-  ok(/cleanupRoom\(\)/.test(b) && /showScreen\('screen-home'\)/.test(b), '三步都在 onLeave 内');
+  const eb = exec ? exec[1] : '';
+  ok(/isMidGamePlaying\(state\.room\)/.test(b) && /askConfirm\(/.test(b), '★★ 仅已发牌对局中走弃局确认框');
+  ok(!/UndoBar\.show\(/.test(b + eb), '★★ 离开不再调 undoBar.show()（撤销条只剩战绩清除）');
+  ok(/RoomStore\.leaveRoom\(/.test(eb), '★★ execLeaveNow 直接调 leaveRoom（同步路径，非延迟）');
+  ok(/cleanupRoom\(\)/.test(eb) && /showScreen\('screen-home'\)/.test(eb), '三步都在 execLeaveNow 内');
   /* M1：把 leaveRoom 调用点删掉就红 —— 不能只看「有 onLeave 函数」。 */
-  ok(b.split('RoomStore.leaveRoom(').length - 1 === 1, '★★ leaveRoom 调用点恰好 1 次（删掉即红）');
-  ok(/leaveInFlight/.test(b) && /if \(!restore\) return;/.test(b), '★ 连点双保险：在途标记 + pressBusy');
+  ok(eb.split('RoomStore.leaveRoom(').length - 1 === 1, '★★ leaveRoom 调用点恰好 1 次（删掉即红）');
+  ok(/leaveInFlight/.test(eb) && /if \(!restore\) return;/.test(eb), '★ 连点双保险：在途标记 + pressBusy');
   ok(!/function leaveMustCommitNow|function doLeave\(|fetchRoomSnapshot/.test(GAME),
     '★ 离开撤销专属函数已从 game.js 移除');
   ok(!/UndoBar\.flush\('room-changed'\)/.test(GAME), '★ 不再有 room-changed 结账');

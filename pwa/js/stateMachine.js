@@ -457,16 +457,24 @@
       }
       return { room: room, deleted: false };
     }
-    // 对局中：视为弃局，分数冻结，本局后续结算不再参与
+    // 对局中 / 结算期：先看是不是旁听者
     var p = findPlayer(room, playerId);
     if (p) {
+      if (room.holdNext && room.holdNext.by === playerId) room.holdNext = null;
+      /* 旁听者本来就没有参与这一局（没发牌、不计分）：主动离开与掉线到期（finalizeLeave）
+       * 口径一致，直接摘掉旁听座位，不能标 left=true（否则结算页会把他展示成「弃局」）。 */
+      if (p.benched) {
+        room.players = room.players.filter(function (q) { return q.id !== playerId; });
+        room.updatedAt = Date.now();
+        if (room.players.length === 0) {
+          return { room: null, deleted: true };
+        }
+        ensureLiveOwner(room);
+        return { room: room, deleted: false };
+      }
       p.left = true;
       p.ready = false;
       p.connected = false;
-      /* 等人的人自己走了 → 这个「等」立刻作废。
-       * 留着的话，别人点「开始下一局」会被一个已经不在房间里的人挡住 3 分钟，
-       * 而界面上的理由（「房主在等人」）看起来还完全合理。 */
-      if (room.holdNext && room.holdNext.by === playerId) room.holdNext = null;
       /* 人都走了，别再留着「正在改」的标记 —— 它会让 isRoundLocked 一直判他未定稿，
        * 而 activePlayers 虽然已经排除 left，但删除账号/回收房间这类路径会复用这个对象。 */
       p.revising = null;
@@ -890,12 +898,20 @@
       return { ok: false, error: '本轮已修改过一次，不能再改' };
     }
 
+    if (!groups || typeof groups !== 'object' || Array.isArray(groups)) {
+      return { ok: false, error: '分组数据无效' };
+    }
+
     // 校验张数（每组必须填满）
     var groupKeys = ROUND_GROUPS[round];
     for (var i = 0; i < groupKeys.length; i++) {
       var key = groupKeys[i];
       var need = GROUP_COUNT[key];
-      var got = groups[key] || [];
+      var got = groups[key];
+      if (got !== undefined && !Array.isArray(got)) {
+        return { ok: false, error: '分组数据无效' };
+      }
+      got = got || [];
       if (got.length !== need) {
         return { ok: false, error: '每组必须填满指定张数（' + GROUP_LABEL[key] + ' 需 ' + need + ' 张）' };
       }
@@ -907,7 +923,11 @@
     if (all.length !== CONFIG.CARDS_PER_PLAYER) return { ok: false, error: '必须用满 6 张牌' };
     var ids = {};
     for (var j = 0; j < all.length; j++) {
-      var cid = all[j].suit + '-' + all[j].rank;
+      var card = all[j];
+      if (!card || typeof card !== 'object' || typeof card.suit !== 'string' || typeof card.rank !== 'number') {
+        return { ok: false, error: '存在手牌以外的牌' };
+      }
+      var cid = card.suit + '-' + card.rank;
       if (ids[cid]) return { ok: false, error: '存在重复牌' };
       ids[cid] = true;
     }

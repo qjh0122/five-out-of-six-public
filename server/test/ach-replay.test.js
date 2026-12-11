@@ -143,16 +143,33 @@ console.log('\n[3] 场级：「只有我一个人正分 / 负分」');
   eq(n(countsOf(res3, 'p1'), 'r9'), 1, '★ 三人局，p1 独正 → r9 亮');
 }
 
-console.log('\n[4] 场级：AI 也占正负分的名额');
+console.log('\n[4] 场级：含 AI 的对局整体跳过（与线上 profile.record 同口径，且清空本场轮级桶）');
 {
   const events = [
+    gEvt('R5', 1, 1, [
+      ['tenhalf', 'p1', [['p1', '10.5点'], ['p2', '爆牌']]],
+      ['piaosanye', 'p1', [['p1', '豹子'], ['p2', '散牌']]],
+      ['douniu', 'p1', [['p1', '牛牛'], ['p2', '没牛']]]
+    ], 3950),
     sEvt('R5', 1, [['p1', 5, 0], ['p2', -5, 0], ['bot_x', -3, 1]], 4000)
   ];
   const res = Replay.replay(events, { baseByPid: bases(['p1', 'p2'], 0) });
-  eq(n(countsOf(res, 'p2'), 'r10'), 0,
-    '★ 有 AI 也在负分 → 负分不是「只有我一个人」，r10 不亮');
-  eq(n(countsOf(res, 'p1'), 'r9'), 1, '正分仍然只有 p1 一个 → r9 亮');
+  eq(n(countsOf(res, 'p1'), 'r9'), 0, '★ 含 AI 局不计场级成就 r9');
+  eq(n(countsOf(res, 'p2'), 'r10'), 0, '★ 含 AI 局不计场级成就 r10');
+  eq(tn(countsOf(res, 'p1'), 'th'), 0, '★ 含 AI 局不把轮级桶冲进个人成就');
+  eq(res.byPid.get('p1').streak, 0, '★ 含 AI 局不推进连胜');
+  eq(res.byPid.get('p2').streak, 0, '★ 含 AI 局不推进连败');
   ok(!res.byPid.has('bot_x'), '★ AI 不进状态表（它不该有自己的成就）');
+
+  /* 中途被移除的 AI：结算名单里已无 bot 行（row[2] 全 0），靠显式 b:1 标记仍能跳过 */
+  const kickedBotEvents = [
+    gEvt('R5b', 1, 1, [['tenhalf', 'p1', [['p1', '10.5点'], ['p2', '爆牌']]]], 4100),
+    Object.assign(sEvt('R5b', 1, [['p1', 12, 0], ['p2', -6, 0], ['p3', -6, 0]], 4200), { b: 1 })
+  ];
+  const resKicked = Replay.replay(kickedBotEvents, { baseByPid: bases(['p1', 'p2', 'p3'], 0) });
+  eq(n(countsOf(resKicked, 'p1'), 'r9'), 0, '★ AI 中途被移除（e.b=1）→ 重放同样跳过场级成就');
+  eq(tn(countsOf(resKicked, 'p1'), 'th'), 0, '★ AI 中途被移除（e.b=1）→ 重放同样丢弃轮级桶');
+  eq(resKicked.byPid.get('p1').streak, 0, '★ AI 中途被移除（e.b=1）→ 重放同样不推进连胜');
 }
 
 console.log('\n[5] 一夜暴富：严格大于 100');

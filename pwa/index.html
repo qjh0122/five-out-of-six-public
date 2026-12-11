@@ -7,7 +7,7 @@
      iOS Safari 从 iOS 10 起**故意忽略**它（无障碍考虑），所以真正的锁在 game.js 的 lockPageZoom()。 -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#16382F">
-<meta name="app-version" content="20261122a">
+<meta name="app-version" content="20261211a">
 <title>六选五</title>
 <!-- 首帧底色（内联，不等网络）。
  *
@@ -27,7 +27,7 @@
 <!-- 存储收口：**必须**在内联脚本之前加载，而且不能 defer。
      下面两段内联脚本（分享码自愈 / 首帧会话判断）比任何 defer 脚本都早，
      读的就是这里的键；键名与降级逻辑只允许存在一份，见 js/storage.js。 -->
-<script src="./js/storage.js?v=20261122a"></script>
+<script src="./js/storage.js?v=20261211a"></script>
 <script>
 /* 访问凭据（sharecode）的记忆与自愈。
  *
@@ -134,20 +134,30 @@ window.addEventListener('beforeinstallprompt', function (e) {
  * 竖屏的 scale 只由宽度决定（availW / 750，左右安全区在竖屏下恒为 0），
  * 所以这里算出来的值与 game.js 完全一致，接管时不会有任何跳变。
  *
- * 横屏故意不处理：横屏要切 .ls 版式，而 .ls 是加在 #stage 上的 ——
- * 那个元素此刻还没被解析出来，改 CSS 变量也无法表达。横屏首帧的缩放跳变
- * 记在 docs/BACKLOG.md 里，等以后把版式判定也搬到 CSS 媒体查询时一起解决。
+ * 横屏与桌面窄高窗口：在 <html> 上挂 .pre-ls 并按裸 vw/vh 预估 --ls-scale，
+ * 减少首帧未缩放错位；game.js 启动后由 resize() 按扣除安全区后的 availW/availH
+ * 精确接管并移除 .pre-ls。
  */
 (function () {
   try {
     var vw = window.innerWidth;
     var vh = window.innerHeight;
     if (!(vw > 0) || !(vh > 0)) return;
-    if (vw >= vh) return;                       // 横屏交给 game.js
-    var scale = vw / 750;                       // 与 CONFIG.DESIGN_WIDTH 一致
-    if (!isFinite(scale) || scale <= 0) return;
     var root = document.documentElement;
-    root.style.setProperty('--pt-scale', scale);
+    /* 与 RingGate.isLandscape 同口径：横屏及高宽比 < 4/3 的分屏/桌面窗口预估横版缩放，减少首帧未缩放错位 */
+    var isLs = vw >= vh || (vh * 3 < vw * 4);
+    if (isLs) {
+      var lsScale = vh / 750;
+      if (vw / lsScale < 1624) lsScale = vw / 1624;
+      if (lsScale > 1.35) lsScale = 1.35;
+      if (!isFinite(lsScale) || lsScale <= 0) return;
+      root.classList.add('pre-ls');
+      root.style.setProperty('--ls-scale', lsScale);
+    } else {
+      var scale = vw / 750;                     // 与 CONFIG.DESIGN_WIDTH 一致
+      if (!isFinite(scale) || scale <= 0) return;
+      root.style.setProperty('--pt-scale', scale);
+    }
     /* iOS 26 standalone 的第一帧：innerHeight 比整屏矮一个状态栏（WebKit bug 313800），
      * 用 100vh 兜住高度，否则 boot 完成前舞台先矮一截、底部闪一下纯色带。
      * 浏览器里不写 —— 那里 100vh 是「工具栏收起后的高」，会把底部留白裁掉。
@@ -186,9 +196,9 @@ window.addEventListener('beforeinstallprompt', function (e) {
   } catch (e) { /* 存储不可用就当作已登录，让 boot 自己判 */ }
 })();
 </script>
-<link rel="stylesheet" href="./css/style.css?v=20261122a">
-<link rel="stylesheet" href="./css/records.css?v=20261122a">
-<link rel="stylesheet" href="./css/emoji.css?v=20261122a">
+<link rel="stylesheet" href="./css/style.css?v=20261211a">
+<link rel="stylesheet" href="./css/records.css?v=20261211a">
+<link rel="stylesheet" href="./css/emoji.css?v=20261211a">
 <script>
 /* flex gap 检测 + 兼容层按需加载。
  *
@@ -242,8 +252,8 @@ window.addEventListener('beforeinstallprompt', function (e) {
      defer 脚本要等 HTML 解析到那一行才开始下载，而它们在 <body> 末尾 ——
      这里提前声明，让下载和解析并行。URL 必须和下面的 src/href **完全一致**
      （带同样的 ?v=），否则等于下两份。 -->
-<link rel="preload" href="./css/style.css?v=20261122a" as="style">
-<link rel="preload" href="./js/game.js?v=20261122a" as="script">
+<link rel="preload" href="./css/style.css?v=20261211a" as="style">
+<link rel="preload" href="./js/game.js?v=20261211a" as="script">
 </head>
 <body>
 <!-- 断网提示：以前断网后界面上没有任何变化，玩家只能靠"点了没反应"猜 -->
@@ -421,6 +431,8 @@ window.addEventListener('beforeinstallprompt', function (e) {
       <div class="room-top">
         <div class="room-code-box">房间号 <b id="room-code">------</b></div>
         <div class="room-top-right">
+          <button class="audio-toggle audio-toggle--sm rules-toggle" type="button" data-rules-open
+                  aria-label="玩法规则" title="玩法规则">?</button>
           <button class="audio-toggle audio-toggle--sm js-audio" type="button" data-audio-toggle
                   aria-label="声音" aria-pressed="true">
             <svg class="au-on" viewBox="0 0 26 26" fill="none" aria-hidden="true">
@@ -474,6 +486,21 @@ window.addEventListener('beforeinstallprompt', function (e) {
 
     <!-- 对局页 -->
     <section id="screen-game" class="screen hidden">
+      <div class="game-tools">
+        <button class="audio-toggle audio-toggle--sm js-audio" type="button" data-audio-toggle
+                aria-label="声音" aria-pressed="true">
+          <svg class="au-on" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+            <path d="M4 10.2h3.5L13 5.5v15l-5.5-4.7H4v-5.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M16.6 9.3a5.2 5.2 0 0 1 0 7.4M19.4 6.8a8.8 8.8 0 0 1 0 12.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+          <svg class="au-off hidden" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+            <path d="M4 10.2h3.5L13 5.5v15l-5.5-4.7H4v-5.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+            <path d="M17.2 10.2l5.2 5.2M22.4 10.2l-5.2 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <button class="audio-toggle audio-toggle--sm rules-toggle" type="button" data-rules-open
+                aria-label="玩法规则" title="玩法规则">?</button>
+      </div>
       <div id="game-top" class="game-top"></div>
       <!-- 准备态（v82）：不是另一个页面，就是这张牌桌。
            顶栏座位（#game-top）原样复用 —— 它本来就把每个人的「已准备 / 未准备」
@@ -512,6 +539,19 @@ window.addEventListener('beforeinstallprompt', function (e) {
 
     <!-- 结束页 -->
     <section id="screen-settle" class="screen hidden">
+      <button class="audio-toggle audio-toggle--sm rules-toggle settle-corner-left" type="button" data-rules-open
+              aria-label="玩法规则" title="玩法规则">?</button>
+      <button class="audio-toggle audio-toggle--sm js-audio settle-corner-right" type="button" data-audio-toggle
+              aria-label="声音" aria-pressed="true">
+        <svg class="au-on" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+          <path d="M4 10.2h3.5L13 5.5v15l-5.5-4.7H4v-5.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="M16.6 9.3a5.2 5.2 0 0 1 0 7.4M19.4 6.8a8.8 8.8 0 0 1 0 12.4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+        <svg class="au-off hidden" viewBox="0 0 26 26" fill="none" aria-hidden="true">
+          <path d="M4 10.2h3.5L13 5.5v15l-5.5-4.7H4v-5.6Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="M17.2 10.2l5.2 5.2M22.4 10.2l-5.2 5.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </button>
       <h1 class="title ribbon-title">本局结束</h1>
       <div id="settle-body" class="settle-body"></div>
       <p id="settle-wait" class="settle-wait"></p>
@@ -1323,34 +1363,34 @@ window.addEventListener('beforeinstallprompt', function (e) {
 
 <!-- 错误上报必须最先加载：game.js 里的启动异常也要能报到服务端。
      它不依赖任何其他模块，自己装 window.onerror / unhandledrejection。 -->
-<script src="./js/errorReport.js?v=20261122a" defer></script>
-<script src="./js/engine.js?v=20261122a" defer></script>
-<script src="./js/card.js?v=20261122a" defer></script>
-<script src="./js/config.js?v=20261122a" defer></script>
+<script src="./js/errorReport.js?v=20261211a" defer></script>
+<script src="./js/engine.js?v=20261211a" defer></script>
+<script src="./js/card.js?v=20261211a" defer></script>
+<script src="./js/config.js?v=20261211a" defer></script>
 <!-- 表情/短语清单：前端与服务端共用同一个文件（服务端 require 它做白名单）。
      必须早于 roomStore.js —— 传输层的 sendEmoji 会用它校验 id。 -->
-<script src="./js/emoji.js?v=20261122a" defer></script>
+<script src="./js/emoji.js?v=20261211a" defer></script>
 <!-- 成就：必须排在 stateMachine 之前 —— 状态机在结算时调 Ach.accumulate() 采集，
      顺序反了它拿到的是 undefined，表现为「成就永远 0」，不报错。 -->
-<script src="./js/achievements.js?v=20261122a" defer></script>
-<script src="./js/bestLine.js?v=20261122a" defer></script>
-<script src="./js/stateMachine.js?v=20261122a" defer></script>
-<script src="./js/authStore.js?v=20261122a" defer></script>
-<script src="./js/roomStore.js?v=20261122a" defer></script>
-<script src="./js/stats.js?v=20261122a" defer></script>
-<script src="./js/records.js?v=20261122a" defer></script>
-<script src="./js/sessionLog.js?v=20261122a" defer></script>
-<script src="./js/sfx.js?v=20261122a" defer></script>
-<script src="./js/slotLayout.js?v=20261122a" defer></script>
+<script src="./js/achievements.js?v=20261211a" defer></script>
+<script src="./js/bestLine.js?v=20261211a" defer></script>
+<script src="./js/stateMachine.js?v=20261211a" defer></script>
+<script src="./js/authStore.js?v=20261211a" defer></script>
+<script src="./js/roomStore.js?v=20261211a" defer></script>
+<script src="./js/stats.js?v=20261211a" defer></script>
+<script src="./js/records.js?v=20261211a" defer></script>
+<script src="./js/sessionLog.js?v=20261211a" defer></script>
+<script src="./js/sfx.js?v=20261211a" defer></script>
+<script src="./js/slotLayout.js?v=20261211a" defer></script>
 <!-- 头像预设（纯函数 + 48 款 SVG data URI）。必须早于 game.js：
      game.js 渲染座位时同步调 Avatar.img，晚一步就是 ReferenceError。 -->
-<script src="./js/avatar.js?v=20261122a" defer></script>
+<script src="./js/avatar.js?v=20261211a" defer></script>
 <!-- 圆桌闸门（纯函数）：这台机器上不上桌、按哪一档几何。
      必须在 game.js 之前：seatRingFlag() 渲染顶栏时同步调用全局 RingGate。 -->
-<script src="./js/ringGate.js?v=20261122a" defer></script>
+<script src="./js/ringGate.js?v=20261211a" defer></script>
 <!-- 座位环几何（纯函数）。同样必须在 game.js 之前：game.js 是同步 IIFE，
      渲染顶栏时直接读全局 SeatRing，晚一步就是 ReferenceError。 -->
-<script src="./js/seatRing.js?v=20261122a" defer></script>
+<script src="./js/seatRing.js?v=20261211a" defer></script>
 <!-- ★ 拆分出来的模块（v108）。顺序有意义，别重排：
      前三个是**立即执行**的（挂 window.LXW.utils / .cardView / .modalKit），
      后五个是**工厂**（挂 window.LXW.xxx = create），由 game.js 在自己合适的
@@ -1358,22 +1398,22 @@ window.addEventListener('beforeinstallprompt', function (e) {
      var 不提升值，创建太早会拿到 undefined。
 
      gameUtils 必须第一个：其余七个都从 window.LXW.utils 取 $ / el / esc。 -->
-<script src="./js/gameUtils.js?v=20261122a" defer></script>
-<script src="./js/cardView.js?v=20261122a" defer></script>
-<script src="./js/modalKit.js?v=20261122a" defer></script>
-<script src="./js/nextRoundHints.js?v=20261122a" defer></script>
-<script src="./js/undoBar.js?v=20261122a" defer></script>
-<script src="./js/historyKit.js?v=20261122a" defer></script>
-<script src="./js/accountView.js?v=20261122a" defer></script>
-<script src="./js/settleView.js?v=20261122a" defer></script>
-<script src="./js/seatSheetView.js?v=20261122a" defer></script>
+<script src="./js/gameUtils.js?v=20261211a" defer></script>
+<script src="./js/cardView.js?v=20261211a" defer></script>
+<script src="./js/modalKit.js?v=20261211a" defer></script>
+<script src="./js/nextRoundHints.js?v=20261211a" defer></script>
+<script src="./js/undoBar.js?v=20261211a" defer></script>
+<script src="./js/historyKit.js?v=20261211a" defer></script>
+<script src="./js/accountView.js?v=20261211a" defer></script>
+<script src="./js/settleView.js?v=20261211a" defer></script>
+<script src="./js/seatSheetView.js?v=20261211a" defer></script>
 <!-- 战绩页四态 + 错误三级（build-states v1）。纯函数模块，无注入项。
      必须早于 recordsView.js：后者 create() 时就要拿到 window.LXW.recordsState
      （拿不到会退回"只有 data/empty 两个态"的降级路径，界面看着正常，四态全丢）。 -->
-<script src="./js/recordsState.js?v=20261122a" defer></script>
-<script src="./js/recordsView.js?v=20261122a" defer></script>
-<script src="./js/achievementsView.js?v=20261122a" defer></script>
-<script src="./js/game.js?v=20261122a" defer></script>
+<script src="./js/recordsState.js?v=20261211a" defer></script>
+<script src="./js/recordsView.js?v=20261211a" defer></script>
+<script src="./js/achievementsView.js?v=20261211a" defer></script>
+<script src="./js/game.js?v=20261211a" defer></script>
 <!-- PWA Service Worker 注册（失败静默忽略，不影响正常游戏；PWA 需经 http(s) 服务，file:// 下不生效） -->
 <script>
   (function () {

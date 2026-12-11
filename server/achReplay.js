@@ -134,17 +134,23 @@ function replay(events, opts) {
     runs.delete(e.r);                     // 线上也是结算完就 null，别让 _r1 跨场泄漏
 
     const players = Array.isArray(e.p) ? e.p : [];
-    /* posCount / negCount 拿**全场**算，AI 也占名额 —— 少一个 bot，
-     * 「全场只有我一个人正分」就会被误判成成立。 */
+    /* 与线上 profile.record() 口径严格对齐：含 AI 的对局（含中途被移除的 AI，即 e.b === 1）
+     * 不计入战绩、连胜与成就。注意必须在 runs.delete(e.r) **之后** return ——
+     * 这一局轮级攒下的桶要随结算一起丢弃，不能残留到同一房间下一场纯人类局里。 */
+    const hasBot = !!e.b || players.some(function (row) { return Array.isArray(row) && num(row[2]) === 1; });
+    if (hasBot) return;
+
     let posCount = 0;
     let negCount = 0;
     players.forEach(function (row) {
+      if (!Array.isArray(row)) return;
       const v = num(row[1]);
       if (v > 0) posCount += 1;
       else if (v < 0) negCount += 1;
     });
 
     players.forEach(function (row) {
+      if (!Array.isArray(row)) return;
       const pid = String(row[0]);
       const st = state.get(pid);
       if (!st) return;                    // AI、已注销账号：不影响任何人的档案

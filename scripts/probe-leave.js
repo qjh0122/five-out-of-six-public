@@ -295,28 +295,29 @@ async function main() {
   console.log(JSON.stringify(startFlow));
   ok(startFlow && startFlow.gameVisible === true, '进入对局页');
 
-  console.log('\n[4] ★ 对局中点「离开」→ 直接退（弃局由服务端记账，本端不弹确认）');
+  console.log('\n[4] ★ 对局中点「离开」→ 弹弃局确认框，确认后离开回首页');
   const midLeave = await evaluate(`(async function(){
     window.__leaveSpy.calls = 0;
     var btn = document.getElementById('btn-leave-game');
     btn.click();
-    /* 忙碌态必须在 click() 返回的**同一拍**读：onLeave 的同步段在 click() 内跑完。 */
-    var busyText = btn.textContent;
-    var busyDisabled = btn.disabled;
+    await new Promise(s=>setTimeout(s,200));
+    var confirmOpened = (function(){
+      var m = document.getElementById('confirm-modal');
+      return !!(m && !m.classList.contains('hidden'));
+    })();
+    var okBtn = document.getElementById('btn-confirm-ok');
+    if (confirmOpened && okBtn) okBtn.click();
     await new Promise(s=>setTimeout(s,900));
     var r = ${readLeaveState};
-    r.busyText = busyText;
-    r.busyDisabled = busyDisabled;
+    r.confirmOpened = confirmOpened;
     return r;
   })()`);
   console.log(JSON.stringify(midLeave));
-  ok(midLeave && midLeave.dialog === false, '★★ 对局中不弹 confirm');
+  ok(midLeave && midLeave.confirmOpened === true, '★★ 对局中点离开弹弃局防误触确认框');
   ok(midLeave && midLeave.bar === false, '★★ 对局中不弹撤销条');
-  ok(midLeave && midLeave.screen === 'screen-home', '★★ 弃局后直接回首页', midLeave && midLeave.screen);
+  ok(midLeave && midLeave.screen === 'screen-home', '★★ 确认弃局后回到首页', midLeave && midLeave.screen);
   ok(midLeave && midLeave.roomId === '', '★★ 弃局后 state.roomId 已清空', midLeave && midLeave.roomId);
   ok(midLeave && midLeave.leaveCalls === 1, '★ leaveRoom 恰好 1 次', midLeave && midLeave.leaveCalls);
-  ok(midLeave && midLeave.busyText === '离开中…', '★ 点击同拍「离开中…」反馈', midLeave && midLeave.busyText);
-  ok(midLeave && midLeave.busyDisabled === true, '★ 点击同拍按钮 disabled（挡连点）');
 
   console.log('\n[5] 连点离开 → leaveRoom 调用次数 ≤ 1');
   await createRoom();

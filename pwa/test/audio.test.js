@@ -269,7 +269,7 @@ console.log('\n[契约：两处图标 + 记忆键名 + play 必须过开关]');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const gameJs = readGameAll();
 
-eq((html.match(/data-audio-toggle/g) || []).length, 2, '首页 + 房间页各一个开关节点');
+eq((html.match(/data-audio-toggle/g) || []).length, 4, '首页 + 房间页 + 对局页 + 结算页各一个开关节点');
 ok(gameJs.indexOf('syncAudioToggles') >= 0, 'game.js 有状态同步函数');
 ok(gameJs.indexOf('onToggleAudio') >= 0, 'game.js 有切换处理');
 
@@ -278,7 +278,7 @@ ok(gameJs.indexOf('onToggleAudio') >= 0, 'game.js 有切换处理');
 ok(/function play\([^)]*\) \{[\s\S]{0,400}?if \(!soundEnabled\) return;/.test(SRC),
   '★ play() 里第一段就拦住 soundEnabled 为假的情况（bug 的修复点，不许被删）');
 ok(/setSoundEnabled: function/.test(SRC), 'Sfx 对外暴露的是 setSoundEnabled（总开关），不是只关 BGM');
-eq((html.match(/aria-label="声音"/g) || []).length, 2, '两个开关的 aria-label 都叫「声音」（读屏读出来也是总开关）');
+eq((html.match(/aria-label="声音"/g) || []).length, 4, '四个开关的 aria-label 都叫「声音」（读屏读出来也是总开关）');
 ok(/setSoundEnabled\s*\(\s*!?\s*Sfx\.isSoundEnabled\(\)/.test(gameJs),
   '★ game.js 的切换走的是 setSoundEnabled（不是还在调只关 BGM 的旧名字）');
 ok(gameJs.indexOf('背景音乐已') === -1 && gameJs.indexOf('背景音乐（开）') === -1,

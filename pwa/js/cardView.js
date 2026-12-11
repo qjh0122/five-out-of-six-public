@@ -130,6 +130,17 @@
       slotTypeRound = round;
     };
 
+    /* ---------------------------- 牌面无障碍描述 ---------------------------- */
+    var SUIT_ZH = { spade: '黑桃', heart: '红桃', club: '梅花', diamond: '方块' };
+    var RANK_ZH = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
+    function cardAltText(card) {
+      if (!card) return '扑克牌';
+      if (typeof Engine !== 'undefined' && Engine.cardLabel) return Engine.cardLabel(card);
+      if (Card.isBigJoker && Card.isBigJoker(card)) return '大王';
+      if (Card.isJoker && Card.isJoker(card)) return '小王';
+      return (SUIT_ZH[card.suit] || '') + (RANK_ZH[card.rank] || String(card.rank || ''));
+    }
+
     /* ---------------------------- 牌面图片缓存 ---------------------------- */
     var cardImgCache = {};
     function getCardImg(card, w, h) {
@@ -142,6 +153,7 @@
     function cardImgEl(card, w, h, extraCls) {
       var img = document.createElement('img');
       img.src = getCardImg(card, w, h);
+      img.alt = cardAltText(card);
       img.className = 'card' + (extraCls ? ' ' + extraCls : '');
       img.draggable = false;
       img.style.width = w + 'px';
@@ -153,9 +165,10 @@
     /* 槽位整块用字符串拼（配合「内容没变就不重写 innerHTML」），牌面也走字符串版本 */
     function cardImgHtml(card, w, h, extraCls) {
       var cid = card.suit + '-' + card.rank;
+      var alt = cardAltText(card).replace(/"/g, '&quot;');
       return '<img class="card' + (extraCls ? ' ' + extraCls : '')
         + (Card.isJoker(card) ? ' joker-glow' : '')
-        + '" src="' + getCardImg(card, w, h) + '" data-card-id="' + cid + '"'
+        + '" src="' + getCardImg(card, w, h) + '" alt="' + alt + '" data-card-id="' + cid + '"'
         + ' draggable="false" style="width:' + w + 'px;height:' + h + 'px">';
     };
 
@@ -166,10 +179,18 @@
       wrap.dataset.cardId = card.suit + '-' + card.rank;
       wrap.style.width = HAND_CARD_W + 'px';
       wrap.style.height = HAND_CARD_H + 'px';
+      wrap.setAttribute('role', 'button');
+      wrap.setAttribute('tabindex', '0');
+      wrap.setAttribute('aria-label', '手牌 ' + cardAltText(card));
       var img = cardImgEl(card, HAND_CARD_W, HAND_CARD_H);
       wrap.appendChild(img);
       // 点击只绑一次：节点会被 renderHand 复用，重复绑会一次点击触发多次
       img.addEventListener('click', function () { deps.onHandCardTap(wrap.dataset.cardId); });
+      wrap.addEventListener('keydown', function (e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        deps.onHandCardTap(wrap.dataset.cardId);
+      });
       return wrap;
     };
 

@@ -181,7 +181,8 @@
         + (on && kind === 'nn' ? '<span class="pat-mkb">10</span>' : '')
         + '</div>';
     });
-    html += '</div><div class="pat-lbl">' + esc(patLabel(typeName)) + '</div></div>';
+    html += '</div><div class="pat-lbl">' + esc(patLabel(typeName)) + '</div>'
+      + '<span class="pat-skip">轻触跳过</span></div>';
 
     box.dataset.kind = kind;
     box.dataset.type = typeName;
@@ -638,8 +639,8 @@
      *     甚至因为「大家都是 0 分」被标成并列冠军 —— 他一张牌都没出过。
      *   left    —— 弃局，沉底、不计名次（原有规则）。 */
     var playing = players.filter(function (p) { return !p.left && !p.benched; }).sort(byScore);
-    var benched = players.filter(function (p) { return !p.left && !!p.benched; }).sort(byScore);
-    var gone = players.filter(function (p) { return !!p.left; }).sort(byScore);
+    var benched = players.filter(function (p) { return !!p.benched; }).sort(byScore);
+    var gone = players.filter(function (p) { return !!p.left && !p.benched; }).sort(byScore);
     var rows = [];
     var prevScore = null, prevRank = 0;
     playing.forEach(function (p, i) {
@@ -742,6 +743,7 @@
       if (r.benched) row.classList.add('is-benched');
       if (p.id === state.myId) row.classList.add('me');
       row.dataset.pid = p.id;   // 点头像 → 查看该玩家档案；点行 → 看这一把回放
+      row.setAttribute('title', '点这一行看回放 · 点头像看档案');
       row.style.animationDelay = ((i === 0 ? 0 : 200) + i * 150) + 'ms';
 
       /* ★ 每一行都是「头像 + 名次角标」，不再只有冠军有头像。
@@ -935,7 +937,8 @@
      * 保留 base 分支是为了这个参数哪天真被改成非 0 时，这句话不会变成错的。 */
     var base = CONFIG.INITIAL_SCORE;
     return settleReasonText(room)
-      + (base ? ('净胜 = 最终分 − 初始 ' + base + ' 分') : '净胜 = 最终分');
+      + (base ? ('净胜 = 最终分 − 初始 ' + base + ' 分') : '净胜 = 最终分')
+      + ' · 点行看回放，点头像看档案';
   }
 
   function renderSettle(room) {

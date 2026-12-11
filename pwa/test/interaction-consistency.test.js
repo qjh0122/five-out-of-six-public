@@ -119,10 +119,21 @@ head('[1] P2 · askConfirm 的 danger 语气');
   ok(/classList\.toggle\('btn-primary',\s*!danger\)/.test(gameJs), '★★ 非 danger 时恢复 .btn-primary（不是只加不摘）');
   ok(/'（不可撤销）'/.test(gameJs), '★ danger 标题带不可逆提示');
   ok(/secret:\s*true,\s*tone:\s*'danger'/.test(accountJs), '★ 删号调用传 tone:danger');
-  /* 反向：每把都点的提交必须仍是默认语气，否则分级被稀释成"全是危险"。 */
-  const submit = sites.find((s) => /确认提交分组/.test(s.args));
-  ok(!!submit && !/tone\s*:/.test(topArgs(submit.args).pop() || ''),
-    '★ 每把都点的「确认提交分组」保持默认语气（危险档没被滥用）');
+  /* 反向：非破坏性的确认（退出登录）仍保持默认语气，且对局中弃局离开带 danger 语气与定制 okText。 */
+  const logoutSite = sites.find((s) => /退出登录/.test(s.args));
+  ok(!!logoutSite && !/tone\s*:/.test(topArgs(logoutSite.args).pop() || ''),
+    '★ 非破坏性确认「退出登录」保持默认语气（危险档没被滥用）');
+  const midLeave = sites.find((s) => /离开将判弃局/.test(s.args));
+  ok(!!midLeave && /tone\s*:\s*['"]danger['"]/.test(topArgs(midLeave.args).pop() || ''),
+    '★ 对局中弃局离开确认带 tone:danger');
+  ok(/okBtn\.textContent\s*=\s*\(opts && opts\.okText\)\s*\|\|\s*'确定'/.test(gameJs),
+    '★ askConfirm 真实消费 opts.okText 并在默认调用时还原为「确定」（不是死参数）');
+  ok(/class="game-tools"/.test(html) && (html.match(/data-rules-open/g) || []).length === 3,
+    '★ 房间页/对局页/结算页补齐规则速查入口（data-rules-open × 3）');
+  ok(/#screen-game:not\(\.has-ring\)\s+#game-top\s+\.gt-row1\s*\{[^}]*padding-left:\s*168px/.test(styleCss),
+    '★ 非圆桌回退模式下 .gt-row1 为 .game-tools 预留左内边距，不压顶栏文案');
+  ok(/state\.invitedJoin/.test(gameJs) && /role="button" tabindex="0"/.test(gameJs),
+    '★ 邀请进房引导闭环（invitedJoin）与槽牌键盘无障碍（role=button / tabindex=0）已接线');
 }
 
 /* =================== [2] P3 删号密码框 Enter =================== */

@@ -115,6 +115,11 @@ eq(Engine.settleGroup('piaosanye', [
   { id: 'w', hand: [SMALL, c('spade', 5), c('diamond', 5)] },
   { id: 'r', hand: [c('spade', 7), c('diamond', 7), c('club', 7)] }
 ]).winnerId, 'r', '负向：小王凑的对子打不过真豹子（王不许越级）');
+/* 回归：王不能克隆手牌已有的物理牌凑「双 A 假同花」反杀真 A-K-J 同花 */
+eq(Engine.settleGroup('piaosanye', [
+  { id: 'jokerFlush', hand: [SMALL, c('spade', 14), c('spade', 4)] },
+  { id: 'realFlush', hand: [c('spade', 14), c('spade', 13), c('spade', 11)] }
+]).winnerId, 'realFlush', '★ 小王+A♠4♠ 只能替成 A♠K♠4♠，不能克隆 A♠ 变 14-14-4 反杀真 A♠K♠J♠');
 
 console.log('\n[5] 斗牛：王不参与比大小（构造局证明）');
 eq(Engine.douNiuTypeName([BIG, SMALL, c('spade', 3), c('heart', 7), c('club', 9)]), '牛牛', '双王 + 三张真牌 = 牛牛');

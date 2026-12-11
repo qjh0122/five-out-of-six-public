@@ -204,47 +204,57 @@ head('[C-5] 到点 / flush 后目标动作 == 1（== 2 判红）');
   eq(spy2.commits, 1, 'C-5 flush 不产生第二次提交');
 }
 
-/* =================== 本轮：离开房间「直接退」契约 =================== */
+/* =================== 本轮：离开房间「候场/结算/旁听直接退，对局中防误触弃局确认」契约 =================== */
 var onLeaveBody = (/function onLeave\(\) \{([\s\S]*?)\n  \}/.exec(GAME) || [])[1] || '';
+var execLeaveBody = (/function execLeaveNow\(\) \{([\s\S]*?)\n  \}/.exec(GAME) || [])[1] || '';
+var midPlayBody = (/function isMidGamePlaying\(room\) \{([\s\S]*?)\n  \}/.exec(GAME) || [])[1] || '';
 
-head('[D-1] onLeave 去掉确认框 / 撤销条 / 网络快照');
+head('[D-1] onLeave：对局中防误触确认，准备室/结算页/旁听直接退（无撤销条/无网络快照）');
 {
-  ok(!!onLeaveBody, 'D-1 找到 onLeave 函数体');
+  var SM = require('../js/stateMachine.js');
+  ok(!!onLeaveBody && !!execLeaveBody && !!midPlayBody, 'D-1 找到 onLeave / execLeaveNow / isMidGamePlaying 函数体');
+  /* 守住 isMidGamePlaying 里引用的每个 P.XXX 都是 StateMachine.PHASE 真实存在的常量
+   * （防止再出现 ROUND1_RESULT 这种拼错的 undefined 静默失效）。 */
+  var phaseRefs = midPlayBody.match(/P\.([A-Z0-9_]+)/g) || [];
+  ok(phaseRefs.length === 4, 'D-1 ★ isMidGamePlaying 覆盖 4 个对局中阶段（实测 ' + phaseRefs.length + '）');
+  var badRefs = phaseRefs.filter(function (k) { return !SM.PHASE[k.slice(2)]; });
+  eq(badRefs.length, 0, 'D-1 ★★ 引用的 PHASE 常量全部真实存在（无 undefined 静默失效）');
+  ok(/P\.ROUND1_SETTLE/.test(midPlayBody) && /P\.ROUND2_SETTLE/.test(midPlayBody),
+    'D-1 ★ 覆盖两轮结算阶段（ROUND1_SETTLE / ROUND2_SETTLE）');
   ok(/function onLeave\(\)/.test(GAME) && !/async function onLeave\(/.test(GAME),
     'D-1 onLeave 是同步函数（不再 await 网络核对）');
-  ok(!/askConfirm\(/.test(onLeaveBody), 'D-1 ★ onLeave 内没有 confirm 弹窗');
-  ok(!/UndoBar\.show\(/.test(onLeaveBody), 'D-1 ★ onLeave 内没有撤销条');
+  ok(/isMidGamePlaying\(state\.room\)/.test(onLeaveBody) && /askConfirm\(/.test(onLeaveBody),
+    'D-1 ★ 仅在已发牌对局中弹弃局确认框');
+  ok(!/UndoBar\.show\(/.test(onLeaveBody + execLeaveBody), 'D-1 ★ 离开不再走撤销条');
   ok(!/fetchRoomSnapshot\(/.test(GAME) && !/RoomStore\.peekRoom\(/.test(GAME),
     'D-1 ★ 网络快照核对已删（game.js 不再调 peekRoom）');
-  ok(!/弃局离开？|确定要离开当前房间吗/.test(GAME),
-    'D-1 离开专用 confirm 文案已删（其它 confirm 的文案不在此列）');
-  eq(occurrences(onLeaveBody, 'RoomStore.leaveRoom('), 1, 'D-1 onLeave 内 leaveRoom 调用点 == 1');
-  ok(/cleanupRoom\(\)/.test(onLeaveBody), 'D-1 cleanupRoom 在 onLeave 内');
-  ok(/showScreen\('screen-home'\)/.test(onLeaveBody), 'D-1 showScreen 回首页在 onLeave 内');
+  eq(occurrences(execLeaveBody, 'RoomStore.leaveRoom('), 1, 'D-1 execLeaveNow 内 leaveRoom 调用点 == 1');
+  ok(/cleanupRoom\(\)/.test(execLeaveBody), 'D-1 cleanupRoom 在 execLeaveNow 内');
+  ok(/showScreen\('screen-home'\)/.test(execLeaveBody), 'D-1 showScreen 回首页在 execLeaveNow 内');
 }
 
 head('[D-2] 反馈与连点：firstShown + pressBusy + 在途标记');
 {
-  ok(/firstShown\(\['btn-leave-spectator', 'btn-leave', 'btn-leave-game', 'btn-back-room'\]\)/.test(onLeaveBody),
+  ok(/firstShown\(\['btn-leave-spectator', 'btn-leave', 'btn-leave-game', 'btn-back-room'\]\)/.test(execLeaveBody),
     'D-2 四个离开入口仍按可见性选按钮');
-  ok(/pressBusy\(btn, '离开中…'\)/.test(onLeaveBody),
-    'D-2 忙碌文案改为「离开中…」（不再是「核对中…」）');
+  ok(/pressBusy\(btn, '离开中…'\)/.test(execLeaveBody),
+    'D-2 忙碌文案为「离开中…」（不再是「核对中…」）');
   ok(!/pressBusy\(btn, '核对中…'\)/.test(GAME), 'D-2 「核对中…」已删');
-  ok(/if \(!restore\) return;/.test(onLeaveBody), 'D-2 pressBusy 自身的连点短路保留');
+  ok(/if \(!restore\) return;/.test(execLeaveBody), 'D-2 pressBusy 自身的连点短路保留');
   eq(occurrences(GAME, 'var leaveInFlight = false;'), 1, 'D-2 ★ 在途标记只有一处定义');
   ok(/if \(!state\.roomId \|\| leaveInFlight\) return;/.test(onLeaveBody),
     'D-2 ★ 入口用 leaveInFlight 短路，连点只发一次 leaveRoom');
-  ok(!/UndoBar\.isPending\(\)/.test(onLeaveBody), 'D-2 离开不再靠共享 UndoBar 做连点短路');
+  ok(!/UndoBar\.isPending\(\)/.test(onLeaveBody + execLeaveBody), 'D-2 离开不再靠共享 UndoBar 做连点短路');
 }
 
 head('[D-3] 兜底：断网 / 房间已删仍回首页，专属符号全部移除');
 {
-  ok(/\.catch\(function \(\) \{\}\)/.test(onLeaveBody), 'D-3 ★ leaveRoom 失败被吞，不弹「离开失败」');
-  ok(!/flashRoomError|alert\(/.test(onLeaveBody), 'D-3 onLeave 不刷错误弹窗');
-  ok(/reportBug\('onLeave', e\)/.test(onLeaveBody), 'D-3 同步抛仍上报');
-  eq(occurrences(onLeaveBody, 'showScreen(\'screen-home\')'), 1,
+  ok(/\.catch\(function \(\) \{\}\)/.test(execLeaveBody), 'D-3 ★ leaveRoom 失败被吞，不弹「离开失败」');
+  ok(!/flashRoomError|alert\(/.test(execLeaveBody), 'D-3 execLeaveNow 不刷错误弹窗');
+  ok(/reportBug\('onLeave', e\)/.test(execLeaveBody), 'D-3 同步抛仍上报');
+  eq(occurrences(execLeaveBody, 'showScreen(\'screen-home\')'), 1,
     'D-3 回首页动作集中在 finish() 一处（两条路径共用，不会写两遍）');
-  ok(/\.then\(finish\)/.test(onLeaveBody) && /reportBug\('onLeave', e\);\s*finish\(\);/.test(onLeaveBody),
+  ok(/\.then\(finish\)/.test(execLeaveBody) && /reportBug\('onLeave', e\);\s*finish\(\);/.test(execLeaveBody),
     'D-3 成功 / 同步抛两条路径都调用 finish()');
   /* 四句文案 + 所有撤销专属状态/函数必须从 game.js 彻底消失 */
   var GONE = [

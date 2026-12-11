@@ -202,7 +202,7 @@ ok(cssJs.indexOf('.btn.is-busy') >= 0, '忙碌态有样式（转圈 + 变暗）'
  *   onProposeDissolve —— 同理，#btn-dissolve / #btn-dissolve-game
  * 之前这两处做对了但没人守：谁把 pressBusy 删掉，测试照样全绿，
  * 而线上表现就是「点两下离开，弹一句『你不在这个房间里』」。 */
-['onLeave', 'onProposeDissolve'].forEach(function (fn) {
+['execLeaveNow', 'onProposeDissolve'].forEach(function (fn) {
   var at = gameJs.indexOf('function ' + fn + '(');
   var body = at < 0 ? '' : gameJs.slice(at, gameJs.indexOf('\n  }', at));
   ok(at >= 0, '能找到 ' + fn);

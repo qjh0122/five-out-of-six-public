@@ -651,7 +651,7 @@ async function fillRound(roundNo, expectGroups) {
   return allFull;
 }
 
-/* 点提交 → 确认框 → 点确定。返回是否真的把确认框点掉了。 */
+/* 点提交（v161 起去掉每轮二次确认框，直接提交；若仍弹确认框则兼容点确定）。 */
 async function submitRound() {
   const clicked = await evaluate('__journey.clickSubmit()');
   if (!clicked) {
@@ -659,9 +659,10 @@ async function submitRound() {
     await diag('提交按钮点不动：' + JSON.stringify(st));
     return false;
   }
-  const opened = await waitFor('__journey.confirmOpen()', 3000, '确认提交框没弹出来');
-  if (!opened) { await diag('确认框缺失'); return false; }
-  await evaluate('__journey.clickConfirmOk()');
+  const opened = await waitFor('__journey.confirmOpen()', 400, '');
+  if (opened) {
+    await evaluate('__journey.clickConfirmOk()');
+  }
   return true;
 }
 

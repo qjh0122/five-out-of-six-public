@@ -473,15 +473,70 @@
     }
   }
 
-  /* 大王万能：枚举替代为 52 张具体牌，取最大牌型 */
+  /* 王牌万能：枚举替代为牌堆中尚未出现在本手里的具体真牌，取最大牌型。
+   * 必须排除手牌已有的同花色同点数真牌（且双王替身互不相同）：
+   * 否则 [小王, A♠, 4♠] 会把小王替成第二张 A♠，被判成 14-14-4 的「假同花」，
+   * 反杀真实的 [A♥, K♥, J♥] 同花。 */
+  function samePhysicalCard(a, b) {
+    return a.suit === b.suit && a.rank === b.rank;
+  }
+
+  /* 飘三叶带王解析按手牌签名记忆化（上限 2048 条）：
+   * 双王 C(49,2)=1176 次枚举在 render/AI 候选里是高频纯函数，缓存后二次命中 <1µs。 */
+  var PSY_RESOLVE_CACHE = Object.create(null);
+  var PSY_RESOLVE_COUNT = 0;
+  function psyCacheKey(hand) {
+    var parts = [];
+    for (var i = 0; i < hand.length; i++) parts.push(hand[i].suit + ':' + hand[i].rank);
+    parts.sort();
+    return parts.join('|');
+  }
+
   function resolvePiaoSanYe(hand) {
     if (!hasJoker(hand)) return hand;
-    var best = null;
-    for (var i = 0; i < ALL_CARDS.length; i++) {
-      var h = replaceJoker(hand, ALL_CARDS[i]);
-      if (best === null || comparePiaoSanYeResolved(h, best) > 0) best = h;
+    var key = psyCacheKey(hand);
+    if (PSY_RESOLVE_CACHE[key]) return PSY_RESOLVE_CACHE[key];
+    var real = [];
+    var jCnt = 0;
+    for (var k = 0; k < hand.length; k++) {
+      if (isJoker(hand[k])) jCnt++;
+      else real.push(hand[k]);
     }
-    return best;
+    var pool = [];
+    for (var p = 0; p < ALL_CARDS.length; p++) {
+      var cand = ALL_CARDS[p];
+      var dup = false;
+      for (var r = 0; r < real.length; r++) {
+        if (samePhysicalCard(real[r], cand)) { dup = true; break; }
+      }
+      if (!dup) pool.push(cand);
+    }
+    var best = null;
+    if (jCnt === 1) {
+      for (var i = 0; i < pool.length; i++) {
+        var h1 = real.concat([pool[i]]);
+        if (best === null || comparePiaoSanYeResolved(h1, best) > 0) best = h1;
+      }
+    } else if (jCnt === 2) {
+      for (var i1 = 0; i1 < pool.length; i1++) {
+        for (var i2 = i1 + 1; i2 < pool.length; i2++) {
+          var h2 = real.concat([pool[i1], pool[i2]]);
+          if (best === null || comparePiaoSanYeResolved(h2, best) > 0) best = h2;
+        }
+      }
+    } else {
+      /* 兜底（构造局 3 张全是王）：取最大的三条 A */
+      var aces = pool.filter(function (c) { return c.rank === 14; }).slice(0, 3);
+      best = aces.length === 3 ? aces : hand;
+    }
+    var res = best || hand;
+    if (PSY_RESOLVE_COUNT >= 2048) {
+      PSY_RESOLVE_CACHE = Object.create(null);
+      PSY_RESOLVE_COUNT = 0;
+    }
+    PSY_RESOLVE_CACHE[key] = res;
+    PSY_RESOLVE_COUNT++;
+    return res;
   }
 
   /* 一手牌里最大的王等级：0 = 没有王，1 = 有小王，2 = 有大王。

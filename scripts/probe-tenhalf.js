@@ -511,21 +511,15 @@ async function main() {
       await evaluate(cdp, `document.getElementById('btn-submit').click()`);
       await sleep(500);
       const okDlg = await evaluate(cdp, `(function(){
-        var c = document.getElementById('confirm-modal');
         var b = document.getElementById('bust-modal');
-        if (!c || c.classList.contains('hidden')) return null;
-        return { title: document.getElementById('confirm-title').textContent,
-                 desc: document.getElementById('confirm-desc').textContent,
-                 bustShown: b ? !b.classList.contains('hidden') : false };
+        var sb = document.getElementById('btn-submit');
+        return { bustShown: b ? !b.classList.contains('hidden') : false,
+                 submitted: sb ? !!sb.disabled : false };
       })()`);
-      ok(!!okDlg, '★ 改好之后提交正常弹确认框（拦截不误伤）', JSON.stringify(okDlg));
+      ok(!!okDlg && okDlg.bustShown === false, '★ 改好之后提交不再弹拦截框（直接放行提交）', JSON.stringify(okDlg));
       if (okDlg) {
-        ok(/确认提交/.test(okDlg.title), '确认框标题正确', okDlg.title);
-        eq(okDlg.bustShown, false, '没再弹拦截框');
-        eq(okDlg.desc.indexOf('爆'), -1, '★ 确认框里不再有爆点警告（那件事已经在门口解决了）',
-          okDlg.desc);
+        eq(okDlg.submitted, true, '★ 提交按钮进入已提交态');
         console.log('    截图 ' + (await shot(cdp, 'tenhalf-submit-ok')));
-        await evaluate(cdp, `document.getElementById('btn-confirm-cancel').click()`);
       }
     }
   }
